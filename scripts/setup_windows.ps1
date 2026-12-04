@@ -8,7 +8,7 @@ Set-Location $Root
 # Translation models: Hugging Face id -> folder under models/
 $Models = [ordered]@{
     "Helsinki-NLP/opus-mt-tc-big-en-pt"  = "models\opus-mt-en-ptbr"   # English -> Portuguese
-    "Helsinki-NLP/opus-mt-tc-big-itc-itc" = "models\opus-mt-itc-ptbr"  # Spanish/French -> Portuguese
+    "Helsinki-NLP/opus-mt-tc-big-itc-itc" = "models\opus-mt-itc-ptbr"  # Spanish -> Portuguese
 }
 
 function Step($msg) { Write-Host "`n==> $msg" -ForegroundColor Cyan }

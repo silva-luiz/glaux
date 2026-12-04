@@ -11,3 +11,4 @@ models/
 *.wav
 *.mp3
 glaux_*.txt
+*.log

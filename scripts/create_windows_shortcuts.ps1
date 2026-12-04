@@ -9,7 +9,7 @@ foreach ($folder in @([Environment]::GetFolderPath("Desktop"), [Environment]::Ge
     $lnk.Arguments = "app.py"
     $lnk.WorkingDirectory = $Root
     $lnk.IconLocation = (Join-Path $Root "assets\glaux.ico") + ",0"
-    $lnk.Description = "Glaux - live EN/ES/FR to Brazilian Portuguese captions"
+    $lnk.Description = "Glaux - live English/Spanish to Brazilian Portuguese captions"
     $lnk.Save()
     Write-Host "Shortcut created: $path"
 }

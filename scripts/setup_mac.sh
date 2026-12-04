@@ -10,7 +10,7 @@ cd "$ROOT"
 # Translation models: "Hugging Face id|folder under models/"
 MODELS=(
   "Helsinki-NLP/opus-mt-tc-big-en-pt|models/opus-mt-en-ptbr"    # English -> Portuguese
-  "Helsinki-NLP/opus-mt-tc-big-itc-itc|models/opus-mt-itc-ptbr" # Spanish/French -> Portuguese
+  "Helsinki-NLP/opus-mt-tc-big-itc-itc|models/opus-mt-itc-ptbr" # Spanish -> Portuguese
 )
 
 step() { printf '\n\033[36m==> %s\033[0m\n' "$1"; }

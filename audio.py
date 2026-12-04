@@ -7,11 +7,14 @@ Capture backends:
 
 Every backend delivers mono float32 chunks at 16 kHz into `capture.out` (a queue).
 """
+import logging
 import queue
 import sys
 import threading
 
 import numpy as np
+
+log = logging.getLogger("glaux.audio")
 
 SR = 16000            # sample rate expected by Whisper
 FRAME = 480           # 30 ms at 16 kHz
@@ -152,8 +155,8 @@ class Segmenter(threading.Thread):
     and ('final', id, audio) once they pause for `silence_end` seconds (or the utterance
     reaches `max_len` seconds, in which case it is split)."""
 
-    def __init__(self, source: queue.Queue, on_segment, silence_end=0.6, max_len=12.0,
-                 partial_every=1.0, min_speech=0.35):
+    def __init__(self, source: queue.Queue, on_segment, silence_end=0.5, max_len=12.0,
+                 partial_every=0.7, min_speech=0.35):
         super().__init__(daemon=True)
         self.source, self.on_segment = source, on_segment
         self.silence_end, self.max_len = silence_end, max_len
@@ -173,7 +176,14 @@ class Segmenter(threading.Thread):
         seg_id, speech_frames, silent_frames, since_partial = 0, 0, 0, 0
         in_speech = False
 
+        frames_seen = 0
         while not self._halt.is_set():
+            if frames_seen >= 5 * SR // FRAME:  # heartbeat every ~5 s of audio, for diagnosis
+                frames_seen = 0
+                log.info("heartbeat: in_speech=%s seg=%.1fs speech=%d silent=%d noise=%.4f "
+                         "threshold=%.4f level=%.4f queued_chunks=%d paused=%s",
+                         in_speech, len(seg) * FRAME / SR, speech_frames, silent_frames, noise,
+                         max(0.006, noise * 3.0), self.level, self.source.qsize(), self.paused)
             try:
                 chunk = self.source.get(timeout=0.1)
             except queue.Empty:
@@ -185,6 +195,7 @@ class Segmenter(threading.Thread):
             buf = np.concatenate([buf, chunk])
 
             while len(buf) >= FRAME:
+                frames_seen += 1
                 frame, buf = buf[:FRAME], buf[FRAME:]
                 rms = float(np.sqrt(np.mean(frame ** 2)))
                 self.level = rms
@@ -213,11 +224,16 @@ class Segmenter(threading.Thread):
                     if speech_frames * FRAME / SR >= self.min_speech:
                         # drop most of the trailing silence, keep ~240 ms
                         audio = np.concatenate(seg[: len(seg) - max(0, silent_frames - 8)])
+                        log.info("final %d: %.1fs (%s, noise=%.4f)", seg_id, len(audio) / SR,
+                                 "pause" if ended else "max length", noise)
                         self.on_segment("final", seg_id, audio)
                     in_speech, seg, preroll = False, [], []
                     if not ended:  # cut in the middle of speech: continue in a new segment
                         in_speech, seg_id, seg = True, seg_id + 1, []
                         speech_frames, silent_frames, since_partial = 0, 0, 0
-                elif since_partial * FRAME / SR >= self.partial_every and speech_frames * FRAME / SR >= self.min_speech:
+                elif (since_partial * FRAME / SR >= self.partial_every and silent_frames == 0
+                      and speech_frames * FRAME / SR >= self.min_speech):
+                    # Only while the person is actually talking: a preview started during a pause
+                    # would keep the worker busy right when the final sentence arrives.
                     since_partial = 0
                     self.on_segment("partial", seg_id, np.concatenate(seg))

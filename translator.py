@@ -1,9 +1,9 @@
-"""Offline EN/ES/FR -> Brazilian Portuguese translation (CTranslate2 + SentencePiece).
+"""Offline English/Spanish -> Brazilian Portuguese translation (CTranslate2 + SentencePiece).
 
-Models (all OPUS-MT from the University of Helsinki, converted to CTranslate2 int8 and
+Models (both OPUS-MT from the University of Helsinki, converted to CTranslate2 int8 and
 driven with the >>pob<< target token = Brazilian Portuguese):
-  en     -> models/opus-mt-en-ptbr   (Helsinki-NLP/opus-mt-tc-big-en-pt)
-  es, fr -> models/opus-mt-itc-ptbr  (Helsinki-NLP/opus-mt-tc-big-itc-itc)
+  en -> models/opus-mt-en-ptbr   (Helsinki-NLP/opus-mt-tc-big-en-pt)
+  es -> models/opus-mt-itc-ptbr  (Helsinki-NLP/opus-mt-tc-big-itc-itc, a Romance-languages model)
 If the English model is missing, falls back to Argos (which leans towards European Portuguese).
 """
 import re
@@ -14,7 +14,7 @@ import ctranslate2
 import sentencepiece as spm
 
 MODELS = Path(__file__).parent / "models"
-OPUS_DIRS = {"en": MODELS / "opus-mt-en-ptbr", "es": MODELS / "opus-mt-itc-ptbr", "fr": MODELS / "opus-mt-itc-ptbr"}
+OPUS_DIRS = {"en": MODELS / "opus-mt-en-ptbr", "es": MODELS / "opus-mt-itc-ptbr"}
 ARGOS_DIR = MODELS / "translate-en_pt-1_9"
 
 # Split into sentences so the model translates one at a time (better quality).

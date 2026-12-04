@@ -1,4 +1,4 @@
-"""Glaux - real-time EN/ES/FR -> Brazilian Portuguese captions, 100% local.
+"""Glaux - real-time English/Spanish -> Brazilian Portuguese captions, 100% local.
 
 Listens to the computer's audio output (Teams, Zoom, Meet, YouTube...) and shows Portuguese
 captions in an always-on-top window. Runs on Windows and macOS.
@@ -6,7 +6,10 @@ captions in an always-on-top window. Runs on Windows and macOS.
 The UI text is in Portuguese on purpose: it is written for Portuguese speakers.
 """
 import argparse
+import logging
 import queue
+import sys
+import threading
 import tkinter as tk
 from datetime import datetime
 from pathlib import Path
@@ -80,8 +83,8 @@ class App:
         self._apply_fonts()
 
         # --- pipeline: capture -> segmenter -> engine (whisper + translation) -> ui_q -> poll() ---
-        self.engine = Engine(self.on_result, self.on_status, model=args.model, language=args.lang,
-                             threads=args.threads)
+        self.engine = Engine(self.on_result, self.on_status, language=args.lang,
+                             threads=args.threads, model=args.model)
         try:
             self.capture = AudioCapture(args.device)
         except Exception as e:  # typically: BlackHole not installed on macOS
@@ -134,7 +137,9 @@ class App:
                 if orig:
                     self.history.append((datetime.now().strftime("%H:%M:%S"), lang, orig, pt))
                     self.history = self.history[-500:]
-                    self.status.config(text=f"Ouvindo {LANG_NAMES[lang].lower()}… (última frase em {secs:.1f}s)")
+                    # secs = from the end of the sentence (pause detected) to the caption being ready
+                    self.status.config(text=f"Ouvindo {LANG_NAMES[lang].lower()}… "
+                                            f"(legenda {secs:.1f}s após a pausa)")
             else:
                 self.partial = (lang, orig, pt)
             changed = True
@@ -228,15 +233,34 @@ class App:
             self.root.destroy()
 
 
+def setup_logging():
+    """Logs to glaux.log next to app.py. The app runs without a console (pythonw), so without
+    this an exception in a background thread would silently stop that thread.
+    The previous session's log is kept as glaux.prev.log, so a problem can still be diagnosed
+    after the app was reopened."""
+    log_file = Path(__file__).parent / "glaux.log"
+    if log_file.exists():
+        log_file.replace(log_file.with_name("glaux.prev.log"))
+    logging.basicConfig(
+        filename=log_file, filemode="w", level=logging.INFO, encoding="utf-8",
+        format="%(asctime)s.%(msecs)03d %(threadName)-10s %(levelname)-5s %(message)s", datefmt="%H:%M:%S")
+    log = logging.getLogger("glaux")
+    threading.excepthook = lambda a: log.critical(
+        "thread %s crashed", a.thread.name if a.thread else "?", exc_info=(a.exc_type, a.exc_value, a.exc_traceback))
+    sys.excepthook = lambda t, v, tb: log.critical("uncaught exception", exc_info=(t, v, tb))
+
+
 def main():
-    ap = argparse.ArgumentParser(description="Glaux - real-time EN/ES/FR -> Brazilian Portuguese captions (local)")
+    setup_logging()
+    ap = argparse.ArgumentParser(description="Glaux - real-time English/Spanish -> Brazilian Portuguese captions (local)")
     ap.add_argument("--lang", default="auto", choices=list(LANG_NAMES),
-                    help="language spoken in the call: auto (default), en, es, fr")
-    ap.add_argument("--model", default="small", help="Whisper size: tiny | base | small (default) | medium")
-    ap.add_argument("--threads", type=int, default=6, help="CPU threads for Whisper")
+                    help="language spoken in the call: auto (default), en, es")
+    ap.add_argument("--model", help="advanced: force a Whisper size (default: base). "
+                                    "Bigger ones (small, medium) are more accurate but too slow on most CPUs")
+    ap.add_argument("--threads", type=int, help="CPU threads for Whisper (default: one per physical core)")
     ap.add_argument("--device", type=int, help="capture device index (see --list-devices)")
     ap.add_argument("--list-devices", action="store_true", help="list capture devices and exit")
-    ap.add_argument("--pause", type=float, default=0.6, help="seconds of silence that end a sentence")
+    ap.add_argument("--pause", type=float, default=0.5, help="seconds of silence that end a sentence")
     ap.add_argument("--font", type=int, default=18, help="caption font size")
     ap.add_argument("--alpha", type=float, default=0.9, help="window opacity (0.3-1.0)")
     ap.add_argument("--hide-original", action="store_true", help="show only the Portuguese translation")
@@ -252,6 +276,8 @@ def main():
         import ctypes
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Glaux.LiveTranslator")
     root = tk.Tk()
+    root.report_callback_exception = lambda t, v, tb: logging.getLogger("glaux").critical(
+        "UI callback error", exc_info=(t, v, tb))
     App(root, args)
     root.mainloop()
 

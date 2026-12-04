@@ -3,9 +3,12 @@
 *Glaux* is Ancient Greek for "owl": the little owl of Athena, goddess of wisdom.
 
 Glaux listens to whatever your computer is playing (a Teams/Zoom/Meet call, a YouTube video…)
-in **English, Spanish or French**, and shows **Brazilian Portuguese** captions in a small
-always-on-top window. Each sentence appears about 1.5–3 seconds after the speaker pauses,
-with a live partial translation shown while they are still talking.
+in **English or Spanish**, and shows **Brazilian Portuguese** captions in a small
+always-on-top window. A live preview updates while the person is talking, and each finished
+sentence appears about 0.5 s after they pause.
+
+> The focus for now is on getting English and Spanish as good as possible. French was tried
+> and removed because its quality was not good enough yet.
 
 - **Private**: speech recognition and translation run on your machine. No audio or text is sent anywhere.
 - **Free**: no API keys, no subscriptions.
@@ -24,22 +27,27 @@ with a live partial translation shown while they are still talking.
 | Stage | What it does | Technology |
 |---|---|---|
 | **Capture** | Records the audio going to your speakers/headset | Windows: WASAPI loopback (`pyaudiowpatch`). macOS: the [BlackHole](https://existential.audio/blackhole/) virtual audio device (`sounddevice`) |
-| **Segmentation** | Energy-based voice detection; a ~0.6 s pause closes a sentence. While someone talks, partial results are produced every second | `audio.py` |
-| **Speech → text** | Transcribes the sentence and (in *Auto* mode) detects EN/ES/FR | [faster-whisper](https://github.com/SYSTRAN/faster-whisper) (OpenAI Whisper on CTranslate2, int8, CPU) |
+| **Segmentation** | Energy-based voice detection; a 0.5 s pause closes a sentence. While someone talks, a preview is produced every 0.7 s | `audio.py` |
+| **Speech → text** | Transcribes the sentence and (in *Auto* mode) detects English/Spanish in the same pass, with Whisper `base`. Guarded against Whisper's repetition loops (single decoding pass, token budget per second of audio, repetitive output discarded) | [faster-whisper](https://github.com/SYSTRAN/faster-whisper) (OpenAI Whisper on CTranslate2, int8, CPU) |
 | **Translation** | Translates to Portuguese, forcing the Brazilian variant with the `>>pob<<` token | [OPUS-MT](https://huggingface.co/Helsinki-NLP) models (University of Helsinki), converted to CTranslate2 int8 |
 | **Window** | Captions, original text, controls | Tkinter |
 
-These are small, specialised neural networks (~240 M parameters each), not an LLM. That is why
+These are small, specialised neural networks (~75–240 M parameters), not an LLM. That is why
 they run in real time on a regular CPU.
+
+Why Whisper `base` and not a bigger model: in testing, `small` was noticeably more accurate on
+paper but could not keep up in real time on a regular CPU (captions arrived late or piled up),
+while `base` produced good English and Spanish captions about 0.5 s after each pause.
 
 ### Models
 
 | Spoken language | Speech → text | Translation → PT-BR (`models/` folder ← Hugging Face model) |
 |---|---|---|
-| English | Whisper `small.en` | `opus-mt-en-ptbr` ← `Helsinki-NLP/opus-mt-tc-big-en-pt` |
-| Spanish, French | Whisper `small` (multilingual) | `opus-mt-itc-ptbr` ← `Helsinki-NLP/opus-mt-tc-big-itc-itc` |
+| English | Whisper `base.en` | `opus-mt-en-ptbr` ← `Helsinki-NLP/opus-mt-tc-big-en-pt` |
+| Spanish, *Auto* | Whisper `base` (multilingual) | `opus-mt-itc-ptbr` ← `Helsinki-NLP/opus-mt-tc-big-itc-itc` (a Romance-languages model, used for Spanish) |
 
-Whisper models download automatically on first launch (~500 MB, cached in `~/.cache/huggingface`).
+Whisper models download automatically the first time they are needed (~150 MB each, cached in
+`~/.cache/huggingface`).
 The translation models are converted once by the setup scripts (below).
 
 ---
@@ -69,8 +77,8 @@ The translation models are converted once by the setup scripts (below).
    It creates the Python environment, installs dependencies, converts the translation models
    (one time, ~10–30 min, downloads ~2.5 GB) and adds **Glaux** shortcuts to the Desktop and Start menu.
 4. **Open Glaux** from the Desktop or the Start menu. Wait for *"Pronto"* (ready) in the top bar.
-   The first launch also downloads the speech model.
-5. **Test it**: play an English video on YouTube. The green meter moves and captions appear.
+   The first launch also downloads the speech model (~150 MB).
+5. **Test it**: play an English or Spanish video on YouTube. The green meter moves and captions appear.
 
 > **Using a headset?** Glaux listens to the **default Windows output**. If your call plays on a
 > device that is not the default, run `.venv\Scripts\python.exe app.py --list-devices` and then
@@ -128,7 +136,7 @@ Cmd+Space → **Glaux**, or Launchpad. On first launch:
 - macOS may say the app is from an *unidentified developer*. Right-click Glaux.app → **Open** → **Open**.
   This happens only once.
 
-Play an English video to check that the green meter moves and captions appear.
+Play an English or Spanish video to check that the green meter moves and captions appear.
 
 ---
 
@@ -136,9 +144,9 @@ Play an English video to check that the green meter moves and captions appear.
 
 | Control | What it does |
 |---|---|
-| **Idioma ▾** (language) | *Automático* detects EN/ES/FR by itself (~2 s per sentence on a Ryzen 7 8700G). Picking a fixed language is more accurate, and fixed **English** is the fastest (~1.2 s) because it uses an English-only speech model |
+| **Idioma ▾** (language) | *Automático* (default) detects English or Spanish by itself, at no extra cost. Picking a fixed language avoids wrong detections on very short phrases, and fixed **Inglês** uses an English-only speech model, which is slightly more accurate |
 | **⏸ Pausar** | pauses / resumes listening |
-| **☑ Original** | shows/hides the original sentence with its EN/ES/FR tag |
+| **☑ Original** | shows/hides the original sentence with its EN/ES tag |
 | **A− / A+** | caption font size |
 | **Limpar** | clears the window |
 | **Salvar** | saves the session transcript (original + translation) to a `.txt` file |
@@ -152,11 +160,11 @@ Run from the project folder (Windows: `.venv\Scripts\python.exe app.py …`, mac
 
 | Option | Purpose |
 |---|---|
-| `--lang auto\|en\|es\|fr` | language spoken in the call (default `auto`) |
+| `--lang auto\|en\|es` | language spoken in the call (default `auto`) |
 | `--list-devices` / `--device N` | list capture devices / use a specific one |
-| `--model base` | faster, less accurate. `small` (default) is the balance. `medium` is more accurate and slower |
-| `--pause 0.8` | seconds of silence that close a sentence (higher = fuller sentences, more delay) |
-| `--threads 8` | CPU threads for Whisper |
+| `--model small` | advanced: force a Whisper size (default `base`). Bigger models are more accurate but too slow for real time on most CPUs |
+| `--pause 0.8` | seconds of silence that close a sentence (default 0.5; higher = fuller sentences, more delay) |
+| `--threads 8` | CPU threads for Whisper (default: one per physical core) |
 | `--font 22 --alpha 0.8` | caption size / window opacity |
 | `--hide-original` | show only Portuguese |
 
@@ -169,7 +177,9 @@ Run from the project folder (Windows: `.venv\Scripts\python.exe app.py …`, mac
 | Green meter never moves (Windows) | The call is playing on a non-default device. Use `--list-devices` / `--device N` |
 | Green meter never moves (macOS) | The call app / Mac is not outputting to the Multi-Output Device, BlackHole is unticked in it, or Microphone permission was denied |
 | "Não foi possível capturar o áudio" on macOS | BlackHole is not installed, or the Mac was not restarted after installing it |
-| Captions too slow | Use `--model base`, and close heavy apps |
+| Captions too slow | Close heavy apps. The status bar shows how long each caption took after the pause (normally ~0.5 s) |
+| The blue preview shows nonsense for a moment | Expected: the preview is transcribed while the sentence is still incomplete, and gets corrected by the final (white) sentence |
+| Captions stop appearing / anything else odd | Check `glaux.log` in the project folder: it lists every sentence, what was transcribed, what was discarded and why, timings, and any error. The previous session is kept in `glaux.prev.log` |
 | Wrong language detected in *Auto* | Very short phrases ("ok", "sí") are hard to identify. Pick the language in the menu |
 | A European Portuguese word slips through | Add it to the `_PTBR` dictionary in `translator.py` |
 | Translation of idioms is too literal | Known limitation of sentence-by-sentence machine translation |
@@ -191,7 +201,8 @@ test_pipeline.py     end-to-end test that replays a .wav as if it were a live ca
 
 ```bash
 python test_translator.py
-python test_pipeline.py some_audio.wav auto      # 16-bit PCM .wav; language: auto|en|es|fr
+python test_pipeline.py some_audio.wav auto      # 16-bit PCM .wav; language: auto|en|es
+                                                 # GLAUX_VERBOSE=1 also prints the engine log
 ```
 
 ## Privacy note

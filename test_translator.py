@@ -21,12 +21,6 @@ SENTENCES = {
         "Estamos trabajando en la nueva versión del producto.",
         "Te mando el informe antes del viernes.",
     ],
-    "fr": [
-        "Bonjour à tous, merci d'être là aujourd'hui.",
-        "Pouvez-vous partager votre écran ?",
-        "Nous avons pris un peu de retard sur le projet.",
-        "Je vous envoie le rapport avant vendredi.",
-    ],
 }
 
 if __name__ == "__main__":

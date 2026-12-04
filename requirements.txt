@@ -1,4 +1,4 @@
-faster-whisper>=1.2
+faster-whisper>=1.2,<2   # engine.py reuses some internals for fast language detection (with a fallback)
 sentencepiece>=0.2
 numpy>=2.0
 pyaudiowpatch>=0.2.12; sys_platform == "win32"   # Windows: WASAPI loopback capture

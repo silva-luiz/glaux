@@ -1,41 +1,65 @@
-"""Background worker: transcribes audio segments (faster-whisper) and translates them to Brazilian Portuguese.
+"""Background worker: transcribes English/Spanish audio segments (faster-whisper) and translates
+them to Brazilian Portuguese.
+
+Whisper "base" is used for both the live preview and finished sentences: in user testing it gave
+good captions about 0.5 s after each pause, while "small" was too slow to keep up on a regular CPU.
 
 User-facing strings (status messages, language names) are in Portuguese on purpose: that is the UI language."""
-import threading
-import time
-from collections import deque
+import os
 
-import numpy as np
-from faster_whisper import WhisperModel
+# Hugging Face's newer "Xet" downloader can stall at 0 bytes on first-run model downloads;
+# the classic HTTP download is reliable. Must be set before huggingface_hub is imported.
+os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
 
-from translator import Translator
+import logging  # noqa: E402
+import threading  # noqa: E402
+import time  # noqa: E402
+from collections import deque  # noqa: E402
 
-LANG_NAMES = {"auto": "Automático", "en": "Inglês", "es": "Espanhol", "fr": "Francês"}
+import numpy as np  # noqa: E402
+from faster_whisper import WhisperModel  # noqa: E402
+from faster_whisper.audio import pad_or_trim  # noqa: E402
+
+from translator import Translator  # noqa: E402
+
+log = logging.getLogger("glaux.engine")
+
+LANG_NAMES = {"auto": "Automático", "en": "Inglês", "es": "Espanhol"}
+SPOKEN = ("en", "es")  # languages Glaux listens to (French was dropped: quality was not good enough)
+WHISPER_SIZE = "base"
+MAX_TOKENS = 300  # per segment (segments are at most 12 s long); Whisper's own maximum is 448
 
 # Phrases Whisper tends to "hallucinate" on non-speech audio; dropped when they make up the whole segment.
 _HALLUCINATIONS = {
     "thank you.", "thanks for watching!", "thank you for watching.", "thanks for watching.",
     "you", "bye.", "so", "okay.", ".", "...", "subtitles by the amara.org community",
     "gracias.", "¡gracias!", "gracias por ver el video.", "subtítulos realizados por la comunidad de amara.org",
-    "merci.", "merci d'avoir regardé cette vidéo.", "sous-titres réalisés par la communauté d'amara.org",
 }
+
+
+def default_threads() -> int:
+    """One thread per physical core (logical CPUs / 2) works best for CTranslate2."""
+    return max(2, (os.cpu_count() or 4) // 2)
 
 
 class Engine(threading.Thread):
     """Receives segments via submit() and calls on_result(kind, seg_id, lang, original, pt, secs).
-    Final segments always win over partials; only the most recent partial is kept."""
 
-    def __init__(self, on_result, on_status, model="small", language="auto", threads=6):
+    Final segments always win over partials; only the most recent partial is kept. For finals,
+    `secs` is the time from the moment the sentence closed until its caption was ready
+    (queue wait + transcription + translation)."""
+
+    def __init__(self, on_result, on_status, language="auto", threads=None, model=None):
         super().__init__(daemon=True)
         self.on_result, self.on_status = on_result, on_status
-        self.model_size, self.threads = model.removesuffix(".en"), threads
+        self.threads = threads or default_threads()
         self.language = language
+        self._model_override = model.removesuffix(".en") if model else None  # --model on the command line
         self._whisper: dict[str, WhisperModel] = {}
         self._cv = threading.Condition()
         self._finals: deque = deque()
         self._partial = None          # only the most recent partial is kept
         self._last_final_id = 0
-        self._context = ""
         self._current = "en" if language == "auto" else language  # language currently in use in auto mode
         self._halt = False
 
@@ -43,11 +67,11 @@ class Engine(threading.Thread):
     def submit(self, kind, seg_id, audio: np.ndarray):
         with self._cv:
             if kind == "final":
-                self._finals.append((seg_id, audio))
+                self._finals.append((seg_id, audio, time.perf_counter()))
                 if self._partial and self._partial[0] <= seg_id:
                     self._partial = None
             else:
-                self._partial = (seg_id, audio)
+                self._partial = (seg_id, audio, time.perf_counter())
             self._cv.notify()
 
     def set_language(self, lang: str):
@@ -55,7 +79,6 @@ class Engine(threading.Thread):
             self.language = lang
             if lang != "auto":
                 self._current = lang
-            self._context = ""
             self._cv.notify()
 
     def stop(self):
@@ -64,24 +87,25 @@ class Engine(threading.Thread):
             self._cv.notify()
 
     # --- models ---
-    def _get_whisper(self, english_only: bool) -> WhisperModel:
-        name = f"{self.model_size}.en" if english_only and self.model_size in ("tiny", "base", "small", "medium") else self.model_size
+    def _size(self) -> str:
+        return self._model_override or WHISPER_SIZE
+
+    def _get_whisper(self, size: str, english_only: bool) -> WhisperModel:
+        # English uses the English-only ".en" model (more accurate); other languages and auto mode use the multilingual one
+        name = f"{size}.en" if english_only and size in ("tiny", "base", "small", "medium") else size
         if name not in self._whisper:
-            self.on_status(f"Carregando modelo de fala ({name})… na 1ª vez ele é baixado (~250-500 MB)")
+            self.on_status(f"Carregando modelo de fala ({name})… na 1ª vez ele é baixado (~150-500 MB)")
             self._whisper[name] = WhisperModel(name, device="cpu", compute_type="int8", cpu_threads=self.threads)
         return self._whisper[name]
 
-    def _ready_status(self):
-        self.on_status(f"Pronto. Ouvindo… (idioma: {LANG_NAMES[self.language]})")
-
     def run(self):
         self.translator = Translator()
-        missing = [LANG_NAMES[l] for l in ("en", "es", "fr") if l not in Translator.available()]
-        # English uses the English-only ".en" Whisper model (more accurate); other languages and auto mode use the multilingual one
-        self._get_whisper(english_only=self.language == "en")
+        missing = [LANG_NAMES[l] for l in SPOKEN if l not in Translator.available()]
+        # Preload the speech model so the first sentence does not stall.
+        self._get_whisper(self._size(), english_only=self.language == "en")
         self.on_status("Carregando modelo de tradução…")
         self.translator._model(self._current if self._current in Translator.available() else "en")
-        self._ready_status()
+        self.on_status(f"Pronto. Ouvindo… (idioma: {LANG_NAMES[self.language]})")
         if missing:
             self.on_status(f"Pronto. Sem modelo de tradução para: {', '.join(missing)} (veja o README)")
 
@@ -92,53 +116,93 @@ class Engine(threading.Thread):
                 if self._halt:
                     return
                 if self._finals:  # finals take priority over partials
-                    kind, (seg_id, audio) = "final", self._finals.popleft()
+                    kind, (seg_id, audio, submitted) = "final", self._finals.popleft()
                 else:
-                    kind, (seg_id, audio) = "partial", self._partial
+                    kind, (seg_id, audio, submitted) = "partial", self._partial
                     self._partial = None
                     if seg_id <= self._last_final_id:
                         continue
                 language = self.language
+            t0 = time.perf_counter()
+            log.info("start %s %d (%.1fs audio, waited %.2fs, %d finals queued)",
+                     kind, seg_id, len(audio) / 16000, t0 - submitted, len(self._finals))
             try:
-                self._process(kind, seg_id, audio, language)
+                self._process(kind, seg_id, audio, language, submitted)
             except Exception as e:  # one bad segment must not take the app down
+                log.exception("error processing %s %d", kind, seg_id)
                 self.on_status(f"Erro ao processar áudio: {e}")
+            log.info("done  %s %d in %.2fs", kind, seg_id, time.perf_counter() - t0)
 
-    def _transcribe(self, whisper: WhisperModel, audio, lang, kind):
-        """Returns (segments generator, info). With lang=None Whisper detects the language in
-        the same pass (the encoder output is reused), so auto mode costs no extra encoding."""
-        return whisper.transcribe(
-            audio, language=lang, beam_size=1 if kind == "partial" else 3,
-            initial_prompt=self._context or None, condition_on_previous_text=False,
-            without_timestamps=True, vad_filter=False,
-        )
+    def _transcribe(self, whisper: WhisperModel, audio, lang, kind, encoder_output=None) -> str:
+        """Transcribes and returns the text. If `encoder_output` is given (from _detect), it is
+        reused for the first 30 s window instead of running Whisper's encoder a second time."""
+        if encoder_output is not None:
+            # One-shot override: the next encode() call returns the cached output, then the
+            # instance attribute removes itself and the real method is used again.
+            def encode_once(features, _cached=encoder_output):
+                del whisper.encode
+                return _cached
+            whisper.encode = encode_once
+        try:
+            segments, _ = whisper.transcribe(
+                audio, language=lang, beam_size=1 if kind == "partial" else 3,
+                # Guards against Whisper's repetition loops ("yeah yeah yeah ..."), which made the
+                # worker spend many seconds per segment and captions stop appearing:
+                #  - no previous-sentence prompt: a known trigger of those loops;
+                #  - a single decoding pass: the default temperature fallback re-decodes a looping
+                #    segment up to 6 times, with 5 sampled hypotheses each;
+                #  - a token budget proportional to the audio, so a loop is cut off early. Measured on
+                #    a fast talker: ~9 tokens/s truncated real sentences, ~13/s was enough; 18/s + 20
+                #    leaves margin and still caps a loop far below the default 448 tokens.
+                temperature=0.0, max_new_tokens=min(MAX_TOKENS, int(len(audio) / 16000 * 18) + 20),
+                condition_on_previous_text=False, without_timestamps=True, vad_filter=False,
+            )
+            # Segments are produced lazily, so consume them while the override is in place.
+            parts = []
+            for s in segments:
+                if s.no_speech_prob < 0.6 and s.avg_logprob > -1.0 and s.compression_ratio <= 2.4:
+                    parts.append(s.text.strip())
+                else:  # likely not speech, or a repetition loop
+                    log.info("  dropped (no_speech=%.2f, logprob=%.2f, repetition=%.1f): %r",
+                             s.no_speech_prob, s.avg_logprob, s.compression_ratio, s.text.strip()[:80])
+        finally:
+            whisper.__dict__.pop("encode", None)
+        return " ".join(p for p in parts if p).strip()
 
-    def _accept_detection(self, info, audio) -> bool:
-        """Short utterances fool the detector, so only switch the current language on a
-        confident EN/ES/FR detection of a reasonably long segment."""
-        lang = info.language
-        if lang == self._current:
-            return True
-        if lang in ("en", "es", "fr") and info.language_probability > 0.6 and len(audio) > 16000 * 1.2:
-            self._current = lang
-            self._context = ""
-            return True
-        return False
+    def _detect(self, whisper: WhisperModel, audio):
+        """Detects English or Spanish and returns (language, encoder_output) so transcription can reuse
+        the encoder pass. That pass is the expensive part: Whisper always encodes a full 30 s
+        window, even for a 2 s sentence, so running it twice nearly doubled the latency.
 
-    def _process(self, kind, seg_id, audio, language):
-        t0 = time.perf_counter()
-        whisper = self._get_whisper(english_only=language == "en")
+        Short utterances fool the detector, so the current language only changes on a
+        confident detection of a reasonably long segment."""
+        try:
+            fe = whisper.feature_extractor
+            features = fe(audio)
+            # Exactly the window transcribe() encodes first: content frames, padded to 30 s.
+            window = pad_or_trim(features[:, : min(features.shape[-1] - 1, fe.nb_max_frames)])
+            encoder_output = whisper.encode(window)
+            probs = [(tok[2:-2], p) for tok, p in whisper.model.detect_language(encoder_output)[0]]
+        except Exception:
+            # faster-whisper internals changed: fall back to the public API (two encoder passes).
+            _, _, probs = whisper.detect_language(audio)
+            encoder_output = None
+        scores = {lang: p for lang, p in probs if lang in SPOKEN}
+        best = max(scores, key=scores.get)
+        if best != self._current and scores[best] > 0.6 and len(audio) > 16000 * 1.2:
+            self._current = best
+        return self._current, encoder_output
+
+    def _process(self, kind, seg_id, audio, language, submitted):
+        whisper = self._get_whisper(self._size(), english_only=language == "en")
+        encoder_output = None
         if language == "auto" and kind == "final":
-            # Decoding is lazy: the generator has not decoded anything yet when we look at info.
-            segments, info = self._transcribe(whisper, audio, None, kind)
-            if not self._accept_detection(info, audio):
-                segments, _ = self._transcribe(whisper, audio, self._current, kind)  # rare: low confidence
-            lang = self._current
+            lang, encoder_output = self._detect(whisper, audio)
         else:
+            # partials keep the language of the last final sentence (no detection cost)
             lang = self._current if language == "auto" else language
-            segments, _ = self._transcribe(whisper, audio, lang, kind)
-        parts = [s.text.strip() for s in segments if s.no_speech_prob < 0.6 and s.avg_logprob > -1.0]
-        text = " ".join(p for p in parts if p).strip()
+        text = self._transcribe(whisper, audio, lang, kind, encoder_output)
+        log.info("  %s %d [%s] %r", kind, seg_id, lang, text[:120])
         if kind == "final":
             self._last_final_id = seg_id
         if not text or text.lower() in _HALLUCINATIONS:
@@ -149,6 +213,4 @@ class Engine(threading.Thread):
             pt = self.translator.translate(text, lang)
         else:
             pt = f"[sem modelo de tradução para {LANG_NAMES[lang]}] {text}"
-        if kind == "final":
-            self._context = text[-200:]
-        self.on_result(kind, seg_id, lang, text, pt, time.perf_counter() - t0)
+        self.on_result(kind, seg_id, lang, text, pt, time.perf_counter() - submitted)

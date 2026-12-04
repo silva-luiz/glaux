@@ -1,10 +1,17 @@
 """End-to-end pipeline test without the UI: replays a .wav file in real time, as if it
 were playing in a call, through the segmenter and the engine.
 
-Usage: python test_pipeline.py audio.wav [auto|en|es|fr] [whisper-size]
+Usage: python test_pipeline.py audio.wav [auto|en|es]
 The .wav must be 16-bit PCM (any sample rate, mono or stereo).
+Set GLAUX_VERBOSE=1 to also print the engine/segmenter log.
+
+At the end it prints a summary: captions produced, latency after each sentence closed, and
+the longest time the worker spent on a single segment (a stuck worker shows up there).
 """
+import logging
+import os
 import queue
+import re
 import sys
 import time
 import wave
@@ -15,7 +22,28 @@ from audio import Segmenter, _resample
 from engine import Engine
 
 
-def main(path, language="auto", model="small"):
+class _JobTimes(logging.Handler):
+    """Collects 'done <kind> <id> in <secs>s' engine log lines to find the slowest job."""
+
+    def __init__(self):
+        super().__init__(logging.INFO)
+        self.jobs: list[tuple[float, str]] = []
+
+    def emit(self, record):
+        m = re.match(r"done\s+(\w+) (\d+) in ([\d.]+)s", record.getMessage())
+        if m:
+            self.jobs.append((float(m.group(3)), f"{m.group(1)} {m.group(2)}"))
+
+
+def main(path, language="auto"):
+    jobs = _JobTimes()
+    logging.getLogger("glaux").addHandler(jobs)
+    logging.getLogger("glaux").setLevel(logging.INFO)
+    if os.environ.get("GLAUX_VERBOSE"):
+        h = logging.StreamHandler(sys.stdout)
+        h.setFormatter(logging.Formatter("      log: %(message)s"))
+        logging.getLogger("glaux").addHandler(h)
+
     with wave.open(path) as w:
         rate, ch = w.getframerate(), w.getnchannels()
         raw = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768
@@ -23,6 +51,7 @@ def main(path, language="auto", model="small"):
 
     ready = queue.Queue()
     start = {}
+    closed, latencies = [], []
 
     def on_status(msg):
         print("[status]", msg)
@@ -31,18 +60,26 @@ def main(path, language="auto", model="small"):
 
     def on_result(kind, seg_id, lang, orig, pt, secs):
         if kind == "final" and orig:
+            latencies.append(secs)
             lag = time.perf_counter() - start["t"]
-            print(f"\n[seg {seg_id}] processed in {secs:.2f}s (t={lag:.1f}s since start)\n"
+            print(f"\n[seg {seg_id}] caption ready {secs:.2f}s after the sentence closed (t={lag:.1f}s)\n"
                   f"  {lang.upper()}: {orig}\n  PT: {pt}")
         elif kind == "partial":
             print(f"  (partial {seg_id}) {pt}")
 
-    eng = Engine(on_result, on_status, model=model, language=language)
+    eng = Engine(on_result, on_status, language=language)
     eng.start()
     ready.get()
 
+    def submit(kind, seg_id, audio):
+        if kind == "final":
+            closed.append(seg_id)
+            print(f"  -> segment {seg_id} closed: {len(audio) / 16000:.1f}s of audio "
+                  f"(t={time.perf_counter() - start['t']:.1f}s)")
+        eng.submit(kind, seg_id, audio)
+
     src = queue.Queue()
-    seg = Segmenter(src, eng.submit)
+    seg = Segmenter(src, submit)
     seg.start()
     start["t"] = time.perf_counter()
     step = 800  # 50 ms chunks, fed in real time like a live call
@@ -51,6 +88,16 @@ def main(path, language="auto", model="small"):
         time.sleep(0.05)
     print(f"\n[end of audio at {time.perf_counter() - start['t']:.1f}s]")
     time.sleep(6)  # let the last segments finish
+
+    print("\n===== summary =====")
+    print(f"sentences closed: {len(closed)}   captions shown: {len(latencies)}   "
+          f"still queued: {len(eng._finals)}")
+    if latencies:
+        print(f"caption latency after sentence closed: median {np.median(latencies):.2f}s, "
+              f"worst {max(latencies):.2f}s")
+    if jobs.jobs:
+        worst = sorted(jobs.jobs, reverse=True)[:3]
+        print("slowest jobs: " + ", ".join(f"{name} {secs:.2f}s" for secs, name in worst))
 
 
 if __name__ == "__main__":
