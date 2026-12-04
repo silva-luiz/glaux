@@ -1,0 +1,8 @@
+* text=auto
+# Shell scripts must keep LF line endings or bash on macOS fails ("\r: command not found").
+*.sh text eol=lf
+# PowerShell scripts are Windows-only.
+*.ps1 text eol=crlf
+*.png binary
+*.ico binary
+*.icns binary

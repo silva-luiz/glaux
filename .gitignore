@@ -1,0 +1,13 @@
+# Python environments
+.venv/
+_cv/
+__pycache__/
+*.pyc
+
+# Translation models are large (hundreds of MB); recreate them with the setup scripts
+models/
+
+# Local recordings / exported transcripts
+*.wav
+*.mp3
+glaux_*.txt

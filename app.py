@@ -1,0 +1,260 @@
+"""Glaux - real-time EN/ES/FR -> Brazilian Portuguese captions, 100% local.
+
+Listens to the computer's audio output (Teams, Zoom, Meet, YouTube...) and shows Portuguese
+captions in an always-on-top window. Runs on Windows and macOS.
+
+The UI text is in Portuguese on purpose: it is written for Portuguese speakers.
+"""
+import argparse
+import queue
+import tkinter as tk
+from datetime import datetime
+from pathlib import Path
+from tkinter import filedialog
+
+from audio import IS_MAC, IS_WINDOWS, AudioCapture, Segmenter, list_capture_devices
+from engine import LANG_NAMES, Engine
+
+APP_NAME = "Glaux"
+ASSETS = Path(__file__).parent / "assets"
+FONT = "Segoe UI" if IS_WINDOWS else "Helvetica Neue" if IS_MAC else "DejaVu Sans"
+BG, FG, ORIG_FG, PARTIAL_FG, STATUS_FG, TAG_FG = "#111418", "#f5f5f5", "#8a929c", "#7fb3e0", "#9aa3ad", "#f5b234"
+BTN_BG, BTN_HOVER = "#222831", "#3a4552"
+
+
+class FlatButton(tk.Label):
+    """Label-based button. Native tk.Button/OptionMenu ignore background colours on macOS,
+    which would make white text unreadable, so we draw our own."""
+
+    def __init__(self, parent, text, command):
+        super().__init__(parent, text=text, bg=BTN_BG, fg=FG, font=(FONT, 9), padx=8, pady=2, cursor="hand2")
+        self.command = command
+        self.bind("<Button-1>", lambda e: self.command(e))
+        self.bind("<Enter>", lambda e: self.config(bg=BTN_HOVER))
+        self.bind("<Leave>", lambda e: self.config(bg=BTN_BG))
+
+
+class App:
+    def __init__(self, root: tk.Tk, args):
+        self.root, self.args = root, args
+        self.ui_q: queue.Queue = queue.Queue()
+        self.history: list[tuple[str, str, str, str]] = []  # (time, language, original, portuguese)
+        self.partial = ("", "", "")                          # (language, original, portuguese)
+        self.font_size = args.font
+        self.show_orig = not args.hide_original
+        self.segmenter = None
+
+        root.title(f"{APP_NAME} — tradutor simultâneo")
+        self._set_icon()
+        w = 960
+        root.geometry(f"{w}x260+{(root.winfo_screenwidth() - w) // 2}+{root.winfo_screenheight() - 340}")
+        root.configure(bg=BG)
+        root.attributes("-topmost", True)
+        root.attributes("-alpha", args.alpha)
+
+        # --- top bar ---
+        bar = tk.Frame(root, bg=BG)
+        bar.pack(fill="x", padx=8, pady=(6, 0))
+        tk.Label(bar, text="🦉 Glaux", bg=BG, fg=TAG_FG, font=(FONT, 10, "bold")).pack(side="left", padx=(0, 8))
+        self.status = tk.Label(bar, text="Iniciando…", bg=BG, fg=STATUS_FG, anchor="w", font=(FONT, 9))
+        self.status.pack(side="left", fill="x", expand=True)
+        self.meter = tk.Canvas(bar, width=60, height=8, bg=BTN_BG, highlightthickness=0)
+        self.meter.pack(side="left", padx=6)
+
+        self.lang_btn = FlatButton(bar, f"Idioma: {LANG_NAMES[args.lang]} ▾", self._open_lang_menu)
+        self.lang_menu = tk.Menu(root, tearoff=0)
+        for code, name in LANG_NAMES.items():
+            self.lang_menu.add_command(label=name, command=lambda c=code: self.change_language(c))
+        self.pause_btn = FlatButton(bar, "⏸ Pausar", lambda e: self.toggle_pause())
+        self.orig_btn = FlatButton(bar, self._orig_label(), lambda e: self.toggle_original())
+        buttons = [self.lang_btn, self.pause_btn, self.orig_btn,
+                   FlatButton(bar, "A−", lambda e: self.zoom(-2)), FlatButton(bar, "A+", lambda e: self.zoom(2)),
+                   FlatButton(bar, "Limpar", lambda e: self.clear()), FlatButton(bar, "Salvar", lambda e: self.save())]
+        for b in buttons:
+            b.pack(side="left", padx=2)
+
+        # --- captions ---
+        self.text = tk.Text(root, bg=BG, fg=FG, wrap="word", relief="flat", padx=12, pady=8,
+                            highlightthickness=0, cursor="arrow")
+        self.text.pack(fill="both", expand=True)
+        self._apply_fonts()
+
+        # --- pipeline: capture -> segmenter -> engine (whisper + translation) -> ui_q -> poll() ---
+        self.engine = Engine(self.on_result, self.on_status, model=args.model, language=args.lang,
+                             threads=args.threads)
+        try:
+            self.capture = AudioCapture(args.device)
+        except Exception as e:  # typically: BlackHole not installed on macOS
+            self.capture = None
+            self._show_error(e)
+        else:
+            self.segmenter = Segmenter(self.capture.out, self.engine.submit, silence_end=args.pause)
+            self.engine.start()
+            self.capture.start()
+            self.segmenter.start()
+
+        root.protocol("WM_DELETE_WINDOW", self.close)
+        self.poll()
+
+    def _set_icon(self):
+        png = ASSETS / "glaux.png"
+        if png.exists():
+            self._icon_img = tk.PhotoImage(file=str(png))  # keep a reference or Tk drops it
+            self.root.iconphoto(True, self._icon_img)
+        if IS_WINDOWS and (ASSETS / "glaux.ico").exists():
+            self.root.iconbitmap(default=str(ASSETS / "glaux.ico"))
+
+    def _show_error(self, err):
+        self.status.config(text="Não foi possível capturar o áudio.")
+        hint = ("No Mac, instale o BlackHole 2ch e crie um Dispositivo de Saída Múltipla "
+                "(passo a passo no README).") if IS_MAC else "Rode com --list-devices e escolha um com --device."
+        self.text.insert("end", f"Erro de áudio: {err}\n\n{hint}", "orig")
+        self.text.config(state="disabled")
+
+    # --- called from worker threads: only enqueue; Tk widgets are updated in poll() ---
+    def on_result(self, kind, seg_id, lang, orig, pt, secs):
+        self.ui_q.put(("result", kind, lang, orig, pt, secs))
+
+    def on_status(self, msg):
+        self.ui_q.put(("status", msg))
+
+    def poll(self):
+        changed = False
+        while True:
+            try:
+                item = self.ui_q.get_nowait()
+            except queue.Empty:
+                break
+            if item[0] == "status":
+                self.status.config(text=item[1])
+                continue
+            _, kind, lang, orig, pt, secs = item
+            if kind == "final":
+                self.partial = ("", "", "")
+                if orig:
+                    self.history.append((datetime.now().strftime("%H:%M:%S"), lang, orig, pt))
+                    self.history = self.history[-500:]
+                    self.status.config(text=f"Ouvindo {LANG_NAMES[lang].lower()}… (última frase em {secs:.1f}s)")
+            else:
+                self.partial = (lang, orig, pt)
+            changed = True
+        if changed:
+            self.redraw()
+        if self.segmenter:
+            lvl = min(1.0, self.segmenter.level * 12)
+            self.meter.delete("all")
+            self.meter.create_rectangle(0, 0, int(60 * lvl), 8, fill="#4caf50", width=0)
+        self.root.after(50, self.poll)
+
+    def redraw(self):
+        t = self.text
+        t.config(state="normal")
+        t.delete("1.0", "end")
+        for _, lang, orig, pt in self.history[-30:]:
+            self._insert(lang, orig, pt, "pt")
+            t.insert("end", "\n\n")
+        lang, orig, pt = self.partial
+        if pt:
+            self._insert(lang, orig, pt + " …", "partial")
+        t.config(state="disabled")
+        t.see("end")
+
+    def _insert(self, lang, orig, pt, style):
+        if self.show_orig:
+            self.text.insert("end", f"{lang.upper()}  ", "tag")
+            self.text.insert("end", orig + "\n", "orig")
+        self.text.insert("end", pt, style)
+
+    def _apply_fonts(self):
+        small = max(8, self.font_size - 6)
+        self.text.tag_config("pt", font=(FONT, self.font_size, "bold"), foreground=FG)
+        self.text.tag_config("orig", font=(FONT, small), foreground=ORIG_FG)
+        self.text.tag_config("tag", font=(FONT, small, "bold"), foreground=TAG_FG)
+        self.text.tag_config("partial", font=(FONT, self.font_size, "italic"), foreground=PARTIAL_FG)
+
+    # --- toolbar actions ---
+    def _open_lang_menu(self, event):
+        w = event.widget
+        self.lang_menu.tk_popup(w.winfo_rootx(), w.winfo_rooty() + w.winfo_height())
+
+    def change_language(self, code):
+        self.engine.set_language(code)
+        self.lang_btn.config(text=f"Idioma: {LANG_NAMES[code]} ▾")
+        self.status.config(text=f"Idioma: {LANG_NAMES[code]}")
+
+    def _orig_label(self):
+        return ("☑" if self.show_orig else "☐") + " Original"
+
+    def toggle_original(self):
+        self.show_orig = not self.show_orig
+        self.orig_btn.config(text=self._orig_label())
+        self.redraw()
+
+    def zoom(self, d):
+        self.font_size = max(10, min(48, self.font_size + d))
+        self._apply_fonts()
+
+    def toggle_pause(self):
+        if not self.segmenter:
+            return
+        self.segmenter.paused = not self.segmenter.paused
+        self.pause_btn.config(text="▶ Retomar" if self.segmenter.paused else "⏸ Pausar")
+        self.status.config(text="Pausado." if self.segmenter.paused else "Ouvindo…")
+
+    def clear(self):
+        self.history, self.partial = [], ("", "", "")
+        self.redraw()
+
+    def save(self):
+        if not self.history:
+            return
+        path = filedialog.asksaveasfilename(
+            defaultextension=".txt", initialfile=f"glaux_{datetime.now():%Y-%m-%d_%H%M}.txt",
+            filetypes=[("Texto", "*.txt")])
+        if path:
+            Path(path).write_text(
+                "\n\n".join(f"[{h}]\n{lang.upper()}: {orig}\nPT: {pt}" for h, lang, orig, pt in self.history),
+                encoding="utf-8")
+            self.status.config(text=f"Salvo em {path}")
+
+    def close(self):
+        if self.segmenter:
+            self.segmenter.stop()
+        self.engine.stop()
+        try:
+            if self.capture:
+                self.capture.stop()
+        finally:
+            self.root.destroy()
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Glaux - real-time EN/ES/FR -> Brazilian Portuguese captions (local)")
+    ap.add_argument("--lang", default="auto", choices=list(LANG_NAMES),
+                    help="language spoken in the call: auto (default), en, es, fr")
+    ap.add_argument("--model", default="small", help="Whisper size: tiny | base | small (default) | medium")
+    ap.add_argument("--threads", type=int, default=6, help="CPU threads for Whisper")
+    ap.add_argument("--device", type=int, help="capture device index (see --list-devices)")
+    ap.add_argument("--list-devices", action="store_true", help="list capture devices and exit")
+    ap.add_argument("--pause", type=float, default=0.6, help="seconds of silence that end a sentence")
+    ap.add_argument("--font", type=int, default=18, help="caption font size")
+    ap.add_argument("--alpha", type=float, default=0.9, help="window opacity (0.3-1.0)")
+    ap.add_argument("--hide-original", action="store_true", help="show only the Portuguese translation")
+    args = ap.parse_args()
+
+    if args.list_devices:
+        for idx, name in list_capture_devices():
+            print(f"{idx:3d}  {name}")
+        return
+
+    if IS_WINDOWS:
+        # Makes the taskbar show Glaux's icon instead of the Python icon.
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Glaux.LiveTranslator")
+    root = tk.Tk()
+    App(root, args)
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    main()

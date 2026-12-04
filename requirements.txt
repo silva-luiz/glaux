@@ -1,0 +1,6 @@
+faster-whisper>=1.2
+sentencepiece>=0.2
+numpy>=2.0
+pyaudiowpatch>=0.2.12; sys_platform == "win32"   # Windows: WASAPI loopback capture
+sounddevice>=0.5; sys_platform != "win32"        # macOS: reads the BlackHole virtual device
+pillow>=11                                       # only for make_icon.py

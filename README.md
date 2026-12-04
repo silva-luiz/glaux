@@ -1,0 +1,201 @@
+# 🦉 Glaux — live captions in Brazilian Portuguese, 100% offline
+
+*Glaux* is Ancient Greek for "owl": the little owl of Athena, goddess of wisdom.
+
+Glaux listens to whatever your computer is playing (a Teams/Zoom/Meet call, a YouTube video…)
+in **English, Spanish or French**, and shows **Brazilian Portuguese** captions in a small
+always-on-top window. Each sentence appears about 1.5–3 seconds after the speaker pauses,
+with a live partial translation shown while they are still talking.
+
+- **Private**: speech recognition and translation run on your machine. No audio or text is sent anywhere.
+- **Free**: no API keys, no subscriptions.
+- **Windows and macOS**.
+
+---
+
+## How it works
+
+```
+ system audio ──► segmenter ──► speech-to-text ──► translation ──► caption window
+ (loopback /      (splits on     (Whisper,          (OPUS-MT,       (Tkinter)
+  BlackHole)       pauses)        faster-whisper)    CTranslate2)
+```
+
+| Stage | What it does | Technology |
+|---|---|---|
+| **Capture** | Records the audio going to your speakers/headset | Windows: WASAPI loopback (`pyaudiowpatch`). macOS: the [BlackHole](https://existential.audio/blackhole/) virtual audio device (`sounddevice`) |
+| **Segmentation** | Energy-based voice detection; a ~0.6 s pause closes a sentence. While someone talks, partial results are produced every second | `audio.py` |
+| **Speech → text** | Transcribes the sentence and (in *Auto* mode) detects EN/ES/FR | [faster-whisper](https://github.com/SYSTRAN/faster-whisper) (OpenAI Whisper on CTranslate2, int8, CPU) |
+| **Translation** | Translates to Portuguese, forcing the Brazilian variant with the `>>pob<<` token | [OPUS-MT](https://huggingface.co/Helsinki-NLP) models (University of Helsinki), converted to CTranslate2 int8 |
+| **Window** | Captions, original text, controls | Tkinter |
+
+These are small, specialised neural networks (~240 M parameters each), not an LLM. That is why
+they run in real time on a regular CPU.
+
+### Models
+
+| Spoken language | Speech → text | Translation → PT-BR (`models/` folder ← Hugging Face model) |
+|---|---|---|
+| English | Whisper `small.en` | `opus-mt-en-ptbr` ← `Helsinki-NLP/opus-mt-tc-big-en-pt` |
+| Spanish, French | Whisper `small` (multilingual) | `opus-mt-itc-ptbr` ← `Helsinki-NLP/opus-mt-tc-big-itc-itc` |
+
+Whisper models download automatically on first launch (~500 MB, cached in `~/.cache/huggingface`).
+The translation models are converted once by the setup scripts (below).
+
+---
+
+## Requirements
+
+| | Windows | macOS |
+|---|---|---|
+| OS | Windows 10 or 11 | macOS 11 Big Sur or newer. **Apple Silicon (M1+) recommended** |
+| Python | 3.10+ from [python.org](https://www.python.org/downloads/) | 3.10+ from [python.org](https://www.python.org/downloads/macos/) (includes Tkinter) |
+| Extra | — | [BlackHole 2ch](https://existential.audio/blackhole/) (free virtual audio driver) |
+| Disk | ~3 GB free during setup, ~1.5 GB after | same |
+| CPU / RAM | Any recent 6+ core CPU, 8 GB RAM. No GPU needed | same |
+
+---
+
+## Setup on Windows
+
+1. **Install Python 3.10+** from <https://www.python.org/downloads/>.
+   In the installer, tick **"Add python.exe to PATH"**.
+2. **Get the project** (clone the repository or copy the folder), e.g. into `Documents\glaux`.
+   Keep the path short, because Windows has a 260-character path limit.
+3. **Run the setup** in PowerShell, from the project folder:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File scripts\setup_windows.ps1
+   ```
+   It creates the Python environment, installs dependencies, converts the translation models
+   (one time, ~10–30 min, downloads ~2.5 GB) and adds **Glaux** shortcuts to the Desktop and Start menu.
+4. **Open Glaux** from the Desktop or the Start menu. Wait for *"Pronto"* (ready) in the top bar.
+   The first launch also downloads the speech model.
+5. **Test it**: play an English video on YouTube. The green meter moves and captions appear.
+
+> **Using a headset?** Glaux listens to the **default Windows output**. If your call plays on a
+> device that is not the default, run `.venv\Scripts\python.exe app.py --list-devices` and then
+> start it with `--device <number>` (see [Options](#command-line-options)).
+
+---
+
+## Setup on macOS
+
+macOS cannot record the system's audio directly, so the audio is routed through **BlackHole**,
+a free virtual audio cable. You still hear everything normally.
+
+### 1. Install the prerequisites
+
+- **Python 3.10+** from <https://www.python.org/downloads/macos/>. After installing, double-click
+  *Install Certificates.command* in `/Applications/Python 3.x/`. If you use Homebrew Python
+  instead, also run `brew install python-tk@3.x` (same version).
+- **BlackHole 2ch**: `brew install blackhole-2ch`, or the installer from
+  <https://existential.audio/blackhole/>. Restart the Mac (or at least log out and back in) afterwards.
+
+### 2. Route the audio (one time)
+
+1. Open **Audio MIDI Setup** (Cmd+Space → "Audio MIDI Setup").
+2. Click **＋** at the bottom left → **Create Multi-Output Device**.
+3. Tick **your speakers/headphones** *and* **BlackHole 2ch**. Put your speakers/headphones first
+   (top of the list) and enable **Drift Correction** for BlackHole.
+4. Optional: rename it to "Glaux" (double-click the name).
+5. Use it as the output:
+   - **For the whole Mac**: System Settings → Sound → Output → the Multi-Output Device, **or**
+   - **Only for calls**: in Teams/Zoom/Meet audio settings, set the *speaker* to the Multi-Output Device.
+
+> Multi-Output Devices have no volume slider in macOS. Set the volume on the headphone/speaker
+> device itself, or in the call app.
+
+### 3. Run the setup
+
+In Terminal, from the project folder:
+
+```bash
+bash scripts/setup_mac.sh
+```
+
+It checks Python and BlackHole, creates the environment, converts the translation models
+(one time, ~10–30 min, downloads ~2.5 GB) and creates **`~/Applications/Glaux.app`** with the owl icon.
+
+> **Intel Macs:** PyTorch (used only during conversion) may not install on recent Python versions.
+> If the conversion fails, copy the `models/` folder from a computer where setup worked
+> (any OS: the files are the same).
+
+### 4. Open Glaux
+
+Cmd+Space → **Glaux**, or Launchpad. On first launch:
+- macOS asks for **Microphone** access. Allow it: that is how apps read BlackHole.
+  If you dismissed it, enable it in System Settings → Privacy & Security → Microphone.
+- macOS may say the app is from an *unidentified developer*. Right-click Glaux.app → **Open** → **Open**.
+  This happens only once.
+
+Play an English video to check that the green meter moves and captions appear.
+
+---
+
+## Using Glaux
+
+| Control | What it does |
+|---|---|
+| **Idioma ▾** (language) | *Automático* detects EN/ES/FR by itself (~2 s per sentence on a Ryzen 7 8700G). Picking a fixed language is more accurate, and fixed **English** is the fastest (~1.2 s) because it uses an English-only speech model |
+| **⏸ Pausar** | pauses / resumes listening |
+| **☑ Original** | shows/hides the original sentence with its EN/ES/FR tag |
+| **A− / A+** | caption font size |
+| **Limpar** | clears the window |
+| **Salvar** | saves the session transcript (original + translation) to a `.txt` file |
+
+Blue *italic* text is a partial translation while the person is still talking. White text is a
+finished sentence.
+
+### Command-line options
+
+Run from the project folder (Windows: `.venv\Scripts\python.exe app.py …`, macOS: `.venv/bin/python app.py …`):
+
+| Option | Purpose |
+|---|---|
+| `--lang auto\|en\|es\|fr` | language spoken in the call (default `auto`) |
+| `--list-devices` / `--device N` | list capture devices / use a specific one |
+| `--model base` | faster, less accurate. `small` (default) is the balance. `medium` is more accurate and slower |
+| `--pause 0.8` | seconds of silence that close a sentence (higher = fuller sentences, more delay) |
+| `--threads 8` | CPU threads for Whisper |
+| `--font 22 --alpha 0.8` | caption size / window opacity |
+| `--hide-original` | show only Portuguese |
+
+---
+
+## Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| Green meter never moves (Windows) | The call is playing on a non-default device. Use `--list-devices` / `--device N` |
+| Green meter never moves (macOS) | The call app / Mac is not outputting to the Multi-Output Device, BlackHole is unticked in it, or Microphone permission was denied |
+| "Não foi possível capturar o áudio" on macOS | BlackHole is not installed, or the Mac was not restarted after installing it |
+| Captions too slow | Use `--model base`, and close heavy apps |
+| Wrong language detected in *Auto* | Very short phrases ("ok", "sí") are hard to identify. Pick the language in the menu |
+| A European Portuguese word slips through | Add it to the `_PTBR` dictionary in `translator.py` |
+| Translation of idioms is too literal | Known limitation of sentence-by-sentence machine translation |
+
+---
+
+## Development
+
+```
+app.py               window and controls (Tkinter)
+audio.py             capture backends (WASAPI / BlackHole) + speech segmentation
+engine.py            worker thread: Whisper transcription, language detection, translation
+translator.py        OPUS-MT translation + European→Brazilian Portuguese fixes
+make_icon.py         draws the owl icon (assets/glaux.png / .ico / .icns)
+scripts/             setup_windows.ps1, setup_mac.sh, shortcut / .app creators
+test_translator.py   translation check with sample sentences per language
+test_pipeline.py     end-to-end test that replays a .wav as if it were a live call
+```
+
+```bash
+python test_translator.py
+python test_pipeline.py some_audio.wav auto      # 16-bit PCM .wav; language: auto|en|es|fr
+```
+
+## Privacy note
+
+Captioning other people's speech may require telling the meeting participants, depending on
+local law (e.g. LGPD in Brazil, GDPR in the EU) and your company's policies. Glaux keeps
+everything on your computer, and transcripts are only saved when you click *Salvar*.
