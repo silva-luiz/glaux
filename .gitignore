@@ -12,3 +12,10 @@ models/
 *.mp3
 glaux_*.txt
 *.log
+
+# Packaging output
+build/
+dist/
+
+# Agent workspaces
+.superpowers/
