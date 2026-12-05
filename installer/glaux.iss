@@ -24,6 +24,8 @@ UninstallDisplayIcon={app}\Glaux.exe
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
+; Terms the buyer accepts before installing (UTF-8 with BOM so the accents show).
+LicenseFile=termos-de-uso.txt
 MinVersion=10.0
 ; Same name as acquire_single_instance() in app.py: asks to close Glaux before (un)installing.
 AppMutex=Glaux.SingleInstance

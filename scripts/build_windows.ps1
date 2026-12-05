@@ -1,9 +1,9 @@
 ﻿# Glaux - builds the Windows installer: dist\GlauxSetup-<version>.exe
-#   powershell -ExecutionPolicy Bypass -File scripts\build_windows.ps1
+#   powershell -ExecutionPolicy Bypass -File scripts\build_windows.ps1 [-Version 1.1.0]
 # Needs: scripts\setup_windows.ps1 already run (converted translation models) and Inno Setup 6
 # (winget install JRSoftware.InnoSetup).
+param([string]$Version = "1.1.0")
 $ErrorActionPreference = "Stop"
-$Version = "1.0.0"
 $Root = Split-Path $PSScriptRoot -Parent
 Set-Location $Root
 $Py = ".venv\Scripts\python.exe"
@@ -35,4 +35,8 @@ Step "Gerando o instalador (Inno Setup)"
 & $Iscc /Q "/DAppVersion=$Version" installer\glaux.iss; Check "Inno Setup"
 
 $Setup = Get-Item "dist\GlauxSetup-$Version.exe"
+# The SHA-256 goes into the customer guide so buyers can check their download.
+$Hash = (Get-FileHash $Setup.FullName -Algorithm SHA256).Hash.ToLower()
+Set-Content -Path "$($Setup.FullName).sha256.txt" -Value "$Hash  $($Setup.Name)" -Encoding ASCII
 Step ("Pronto: {0} ({1:N0} MB)" -f $Setup.FullName, ($Setup.Length / 1MB))
+Write-Host "SHA-256: $Hash"

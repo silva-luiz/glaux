@@ -1,0 +1,21 @@
+﻿TERMOS DE USO DO GLAUX
+
+Leia antes de instalar. Ao clicar em "Eu aceito o acordo" e instalar o Glaux, você concorda com estes termos.
+
+1. Licença de uso
+Ao comprar o Glaux, você recebe uma licença pessoal e intransferível para instalar e usar o programa nos seus próprios computadores.
+
+2. O que não é permitido
+Não é permitido redistribuir, compartilhar, revender, alugar ou publicar o instalador do Glaux ou o link de download, de graça ou não.
+
+3. Privacidade
+O Glaux funciona 100% no seu computador. O reconhecimento de fala e a tradução acontecem localmente. Nenhum áudio, texto ou legenda é enviado pela internet. Se você salvar uma transcrição, ela fica só onde você escolher.
+
+4. Sem garantia
+O Glaux é fornecido "como está". As legendas são geradas automaticamente e podem conter erros de reconhecimento ou de tradução. Não use o Glaux em situações em que um erro de tradução possa causar danos (por exemplo, orientações médicas ou jurídicas) sem conferir o conteúdo original.
+
+5. Software de terceiros
+O Glaux usa componentes e modelos de código aberto, como OpenAI Whisper, faster-whisper, CTranslate2 e os modelos de tradução OPUS-MT da Universidade de Helsinque. Os créditos e licenças desses componentes estão no arquivo THIRD_PARTY_LICENSES.txt, instalado na pasta do programa.
+
+6. Suporte
+Dúvidas e problemas: use o contato indicado na área de membros onde você comprou o Glaux.
