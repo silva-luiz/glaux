@@ -3,7 +3,7 @@
 Leia antes de instalar. Ao clicar em "Eu aceito o acordo" e instalar o Glaux, você concorda com estes termos.
 
 1. Licença de uso
-Ao comprar o Glaux, você recebe uma licença pessoal e intransferível para instalar e usar o programa nos seus próprios computadores.
+O Glaux é desenvolvido e vendido por Luiz Henrique Gomes. Ao comprar o Glaux, você recebe uma licença pessoal e intransferível para instalar e usar o programa nos seus próprios computadores.
 
 2. O que não é permitido
 Não é permitido redistribuir, compartilhar, revender, alugar ou publicar o instalador do Glaux ou o link de download, de graça ou não.

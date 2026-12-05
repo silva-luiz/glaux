@@ -34,3 +34,8 @@ def test_smart_app_control_recommends_support_before_turning_it_off():
     sac = _section(3)[_section(3).index("Controle Inteligente de Aplicativos"):]
     assert "computador inteiro" in sac          # says it cannot be allowed for one program only
     assert sac.index("suporte") < sac.index("Desativado")
+
+
+def test_terms_name_the_licensor():
+    terms = (Path(__file__).resolve().parent.parent / "installer" / "termos-de-uso.txt").read_text(encoding="utf-8-sig")
+    assert "Luiz Henrique Gomes" in terms
