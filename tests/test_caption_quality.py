@@ -151,3 +151,33 @@ def test_continuous_speech_keeps_being_heard():
     # recordings/es.wav: from 15 s to 48 s the old segmenter produced no segment at all.
     finals = _run(_load_wav(ES_WAV), max_len=12.0)
     assert sum(len(f[2]) for f in finals) / SR >= 45
+
+
+# --- Silero gate against music and noise -------------------------------------------------------
+MUSIC_WAV = ES_WAV.parent / "musica.wav"
+EN_WAV = ES_WAV.parent / "en.wav"
+
+
+def test_white_noise_is_not_speech():
+    from engine import has_speech
+    rng = np.random.default_rng(0)
+    assert not has_speech((rng.standard_normal(SR * 3) * 0.1).astype(np.float32))
+
+
+def test_pure_tone_is_not_speech():
+    from engine import has_speech
+    t = np.arange(SR * 3) / SR
+    assert not has_speech((0.1 * np.sin(2 * np.pi * 440 * t)).astype(np.float32))
+
+
+@pytest.mark.skipif(not EN_WAV.exists(), reason="local recording (recordings/ is not in git)")
+def test_recorded_speech_is_speech():
+    from engine import has_speech
+    assert has_speech(_load_wav(EN_WAV)[SR * 15: SR * 25])  # the first ~7 s are an intro jingle
+
+
+@pytest.mark.skipif(not MUSIC_WAV.exists(), reason="local recording (recordings/ is not in git)")
+def test_recorded_music_segments_are_not_speech():
+    from engine import has_speech
+    finals = _run(_load_wav(MUSIC_WAV), max_len=12.0)
+    assert finals and not any(has_speech(f[2]) for f in finals)

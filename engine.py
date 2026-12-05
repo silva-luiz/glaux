@@ -19,6 +19,7 @@ from collections import deque  # noqa: E402
 import numpy as np  # noqa: E402
 from faster_whisper import WhisperModel  # noqa: E402
 from faster_whisper.audio import pad_or_trim  # noqa: E402
+from faster_whisper.vad import VadOptions, get_speech_timestamps  # noqa: E402
 
 from paths import whisper_source  # noqa: E402
 from translator import Translator  # noqa: E402
@@ -36,6 +37,17 @@ _HALLUCINATIONS = {
     "you", "bye.", "so", "okay.", ".", "...", "subtitles by the amara.org community",
     "gracias.", "¡gracias!", "gracias por ver el video.", "subtítulos realizados por la comunidad de amara.org",
 }
+
+
+# Silero voice detector (ships with faster-whisper). The energy detector in audio.py decides where a
+# sentence starts and ends; this one decides whether a segment contains speech at all, so music or
+# noise that the (now very sensitive, gain-normalized) energy detector lets through never reaches Whisper.
+# threshold=0.8: on the test recordings 0.5-0.7 let short amplified music bits through, and 0.8 lost no speech.
+_SILERO = VadOptions(threshold=0.8, min_speech_duration_ms=250, min_silence_duration_ms=100, speech_pad_ms=0)
+
+
+def has_speech(audio: np.ndarray) -> bool:
+    return bool(get_speech_timestamps(audio, _SILERO))
 
 
 def keep_segment(no_speech: float, logprob: float, compression: float) -> bool:
@@ -212,6 +224,13 @@ class Engine(threading.Thread):
         return self._current, encoder_output
 
     def _process(self, kind, seg_id, audio, language, submitted, cut=False):
+        t0 = time.perf_counter()
+        if not has_speech(audio):
+            log.info("  %s %d: no speech (silero, %.0f ms)", kind, seg_id, (time.perf_counter() - t0) * 1000)
+            if kind == "final":
+                self._last_final_id = seg_id
+                self.on_result("final", seg_id, self._current, "", "", 0.0)  # clears the partial line in the UI
+            return
         whisper = self._get_whisper(self._size(), english_only=language == "en")
         encoder_output = None
         if language == "auto" and kind == "final":
