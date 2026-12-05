@@ -55,3 +55,27 @@ def test_reset_breaks_line():
     mg.offer(1, "en", "so we", 0, 1, False)
     mg.reset()
     assert mg.offer(2, "en", "went home.", 1.2, 2, False) == ("went home.", None)
+
+
+# --- engine integration ------------------------------------------------------------------------
+def _engine(results=None):
+    import engine
+    return engine.Engine(on_result=lambda *a: (results if results is not None else []).append(a),
+                         on_status=lambda m: None)
+
+
+def test_language_change_breaks_the_line():
+    eng = _engine()
+    eng._merger.offer(1, "en", "so we", 0, 1, False)
+    eng.set_language("es")
+    assert eng._merger.offer(2, "en", "went home.", 1.2, 2, False) == ("went home.", None)
+
+
+def test_final_without_speech_breaks_the_line_and_reports_replaces_none():
+    import numpy as np
+    results = []
+    eng = _engine(results)
+    eng._merger.offer(1, "en", "so we", 0, 1, False)
+    eng._process("final", 2, np.zeros(16000, np.float32), "auto", 1.5, False)
+    assert results[-1][0] == "final" and results[-1][3] == "" and results[-1][6] is None
+    assert eng._merger.offer(3, "en", "went home.", 1.7, 2, False) == ("went home.", None)

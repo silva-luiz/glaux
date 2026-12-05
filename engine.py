@@ -21,6 +21,7 @@ from faster_whisper import WhisperModel  # noqa: E402
 from faster_whisper.audio import pad_or_trim  # noqa: E402
 from faster_whisper.vad import VadOptions, get_speech_timestamps  # noqa: E402
 
+from merge import Merger  # noqa: E402
 from paths import whisper_source  # noqa: E402
 from translator import Translator  # noqa: E402
 
@@ -67,7 +68,10 @@ def default_threads() -> int:
 
 
 class Engine(threading.Thread):
-    """Receives segments via submit() and calls on_result(kind, seg_id, lang, original, pt, secs).
+    """Receives segments via submit() and calls on_result(kind, seg_id, lang, original, pt, secs, replaces).
+
+    `replaces` is the seg_id of the last caption when this final continues a sentence that a short
+    pause had cut (original and pt are then the whole joined sentence), otherwise None.
 
     Final segments always win over partials; only the most recent partial is kept. For finals,
     `secs` is the time from the moment the sentence closed until its caption was ready
@@ -86,6 +90,7 @@ class Engine(threading.Thread):
         self._last_final_id = 0
         self._current = "en" if language == "auto" else language  # language currently in use in auto mode
         self._halt = False
+        self._merger = Merger()  # joins sentences cut by short pauses (used by the worker thread only)
 
     # --- API used by the other threads ---
     def submit(self, kind, seg_id, audio: np.ndarray, cut: bool = False):
@@ -104,6 +109,7 @@ class Engine(threading.Thread):
             self.language = lang
             if lang != "auto":
                 self._current = lang
+            self._merger.reset()
             self._cv.notify()
 
     def stop(self):
@@ -229,7 +235,8 @@ class Engine(threading.Thread):
             log.info("  %s %d: no speech (silero, %.0f ms)", kind, seg_id, (time.perf_counter() - t0) * 1000)
             if kind == "final":
                 self._last_final_id = seg_id
-                self.on_result("final", seg_id, self._current, "", "", 0.0)  # clears the partial line in the UI
+                self._merger.reset()
+                self.on_result("final", seg_id, self._current, "", "", 0.0, None)  # clears the partial line in the UI
             return
         whisper = self._get_whisper(self._size(), english_only=language == "en")
         encoder_output = None
@@ -244,10 +251,17 @@ class Engine(threading.Thread):
             self._last_final_id = seg_id
         if not text or text.lower() in _HALLUCINATIONS:
             if kind == "final":
-                self.on_result("final", seg_id, lang, "", "", 0.0)  # clears the partial line in the UI
+                self._merger.reset()
+                self.on_result("final", seg_id, lang, "", "", 0.0, None)  # clears the partial line in the UI
             return
+        replaces = None
+        if kind == "final":
+            # start = when this piece's speech began (it closed `submitted`, after len(audio) of audio)
+            text, replaces = self._merger.offer(seg_id, lang, text, submitted - len(audio) / 16000, submitted, cut)
+            if replaces is not None:
+                log.info("  final %d joins %d: %r", seg_id, replaces, text[:120])
         if lang in Translator.available():
             pt = self.translator.translate(text, lang)
         else:
             pt = f"[sem modelo de tradução para {LANG_NAMES[lang]}] {text}"
-        self.on_result(kind, seg_id, lang, text, pt, time.perf_counter() - submitted)
+        self.on_result(kind, seg_id, lang, text, pt, time.perf_counter() - submitted, replaces)

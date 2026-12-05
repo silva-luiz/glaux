@@ -53,17 +53,20 @@ def main(path, language="auto", gain_db=0.0):
 
     ready = queue.Queue()
     start = {}
-    closed, latencies, empty = [], [], []
+    closed, latencies, empty, merged = [], [], [], []
 
     def on_status(msg):
         print("[status]", msg)
         if msg.startswith("Pronto"):
             ready.put(True)
 
-    def on_result(kind, seg_id, lang, orig, pt, secs):
+    def on_result(kind, seg_id, lang, orig, pt, secs, replaces=None):
         if kind == "final" and orig:
             latencies.append(secs)
             lag = time.perf_counter() - start["t"]
+            if replaces is not None:
+                merged.append(seg_id)
+                print(f"\n[seg {seg_id} replaces seg {replaces}: whole sentence re-translated]", end="")
             print(f"\n[seg {seg_id}] caption ready {secs:.2f}s after the sentence closed (t={lag:.1f}s)\n"
                   f"  {lang.upper()}: {orig}\n  PT: {pt}")
         elif kind == "final":
@@ -95,7 +98,7 @@ def main(path, language="auto", gain_db=0.0):
 
     print("\n===== summary =====")
     print(f"sentences closed: {len(closed)}   captions shown: {len(latencies)}   "
-          f"still queued: {len(eng._finals)}   empty finals: {len(empty)}")
+          f"still queued: {len(eng._finals)}   empty finals: {len(empty)}   merged lines: {len(merged)}")
     if latencies:
         print(f"caption latency after sentence closed: median {np.median(latencies):.2f}s, "
               f"worst {max(latencies):.2f}s")
