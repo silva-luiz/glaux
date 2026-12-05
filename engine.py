@@ -19,7 +19,9 @@ from collections import deque  # noqa: E402
 import numpy as np  # noqa: E402
 from faster_whisper import WhisperModel  # noqa: E402
 from faster_whisper.audio import pad_or_trim  # noqa: E402
+from faster_whisper.vad import VadOptions, get_speech_timestamps  # noqa: E402
 
+from merge import Merger  # noqa: E402
 from paths import whisper_source  # noqa: E402
 from translator import Translator  # noqa: E402
 
@@ -38,13 +40,38 @@ _HALLUCINATIONS = {
 }
 
 
+# Silero voice detector (ships with faster-whisper). The energy detector in audio.py decides where a
+# sentence starts and ends; this one decides whether a segment contains speech at all, so music or
+# noise that the (now very sensitive, gain-normalized) energy detector lets through never reaches Whisper.
+# threshold=0.8: on the test recordings 0.5-0.7 let short amplified music bits through, and 0.8 lost no speech.
+_SILERO = VadOptions(threshold=0.8, min_speech_duration_ms=250, min_silence_duration_ms=100, speech_pad_ms=0)
+
+
+def has_speech(audio: np.ndarray) -> bool:
+    return bool(get_speech_timestamps(audio, _SILERO))
+
+
+def keep_segment(no_speech: float, logprob: float, compression: float) -> bool:
+    """Whether a transcribed piece is kept. Dropped only for a repetition loop, for what Whisper
+    itself treats as silence (likely no speech AND low confidence), or for very low confidence.
+    (Requiring every signal to look good threw away well-recognised sentences.)"""
+    if compression > 2.4:
+        return False
+    if no_speech > 0.6 and logprob < -1.0:
+        return False
+    return logprob >= -1.5
+
+
 def default_threads() -> int:
     """One thread per physical core (logical CPUs / 2) works best for CTranslate2."""
     return max(2, (os.cpu_count() or 4) // 2)
 
 
 class Engine(threading.Thread):
-    """Receives segments via submit() and calls on_result(kind, seg_id, lang, original, pt, secs).
+    """Receives segments via submit() and calls on_result(kind, seg_id, lang, original, pt, secs, replaces).
+
+    `replaces` is the seg_id of the last caption when this final continues a sentence that a short
+    pause had cut (original and pt are then the whole joined sentence), otherwise None.
 
     Final segments always win over partials; only the most recent partial is kept. For finals,
     `secs` is the time from the moment the sentence closed until its caption was ready
@@ -63,12 +90,14 @@ class Engine(threading.Thread):
         self._last_final_id = 0
         self._current = "en" if language == "auto" else language  # language currently in use in auto mode
         self._halt = False
+        self._merger = Merger()  # joins sentences cut by short pauses (used by the worker thread only)
 
     # --- API used by the other threads ---
-    def submit(self, kind, seg_id, audio: np.ndarray):
+    def submit(self, kind, seg_id, audio: np.ndarray, cut: bool = False):
+        """`cut` = the segmenter split this final at its maximum length, in the middle of speech."""
         with self._cv:
             if kind == "final":
-                self._finals.append((seg_id, audio, time.perf_counter()))
+                self._finals.append((seg_id, audio, time.perf_counter(), cut))
                 if self._partial and self._partial[0] <= seg_id:
                     self._partial = None
             else:
@@ -80,6 +109,7 @@ class Engine(threading.Thread):
             self.language = lang
             if lang != "auto":
                 self._current = lang
+            self._merger.reset()
             self._cv.notify()
 
     def stop(self):
@@ -122,9 +152,9 @@ class Engine(threading.Thread):
                 if self._halt:
                     return
                 if self._finals:  # finals take priority over partials
-                    kind, (seg_id, audio, submitted) = "final", self._finals.popleft()
+                    kind, (seg_id, audio, submitted, cut) = "final", self._finals.popleft()
                 else:
-                    kind, (seg_id, audio, submitted) = "partial", self._partial
+                    kind, (seg_id, audio, submitted), cut = "partial", self._partial, False
                     self._partial = None
                     if seg_id <= self._last_final_id:
                         continue
@@ -133,7 +163,7 @@ class Engine(threading.Thread):
             log.info("start %s %d (%.1fs audio, waited %.2fs, %d finals queued)",
                      kind, seg_id, len(audio) / 16000, t0 - submitted, len(self._finals))
             try:
-                self._process(kind, seg_id, audio, language, submitted)
+                self._process(kind, seg_id, audio, language, submitted, cut)
             except Exception as e:  # one bad segment must not take the app down
                 log.exception("error processing %s %d", kind, seg_id)
                 self.on_status(f"Erro ao processar áudio: {e}")
@@ -166,7 +196,7 @@ class Engine(threading.Thread):
             # Segments are produced lazily, so consume them while the override is in place.
             parts = []
             for s in segments:
-                if s.no_speech_prob < 0.6 and s.avg_logprob > -1.0 and s.compression_ratio <= 2.4:
+                if keep_segment(s.no_speech_prob, s.avg_logprob, s.compression_ratio):
                     parts.append(s.text.strip())
                 else:  # likely not speech, or a repetition loop
                     log.info("  dropped (no_speech=%.2f, logprob=%.2f, repetition=%.1f): %r",
@@ -199,7 +229,15 @@ class Engine(threading.Thread):
             self._current = best
         return self._current, encoder_output
 
-    def _process(self, kind, seg_id, audio, language, submitted):
+    def _process(self, kind, seg_id, audio, language, submitted, cut=False):
+        t0 = time.perf_counter()
+        if not has_speech(audio):
+            log.info("  %s %d: no speech (silero, %.0f ms)", kind, seg_id, (time.perf_counter() - t0) * 1000)
+            if kind == "final":
+                self._last_final_id = seg_id
+                self._merger.reset()
+                self.on_result("final", seg_id, self._current, "", "", 0.0, None)  # clears the partial line in the UI
+            return
         whisper = self._get_whisper(self._size(), english_only=language == "en")
         encoder_output = None
         if language == "auto" and kind == "final":
@@ -213,10 +251,17 @@ class Engine(threading.Thread):
             self._last_final_id = seg_id
         if not text or text.lower() in _HALLUCINATIONS:
             if kind == "final":
-                self.on_result("final", seg_id, lang, "", "", 0.0)  # clears the partial line in the UI
+                self._merger.reset()
+                self.on_result("final", seg_id, lang, "", "", 0.0, None)  # clears the partial line in the UI
             return
+        replaces = None
+        if kind == "final":
+            # start = when this piece's speech began (it closed `submitted`, after len(audio) of audio)
+            text, replaces = self._merger.offer(seg_id, lang, text, submitted - len(audio) / 16000, submitted, cut)
+            if replaces is not None:
+                log.info("  final %d joins %d: %r", seg_id, replaces, text[:120])
         if lang in Translator.available():
             pt = self.translator.translate(text, lang)
         else:
             pt = f"[sem modelo de tradução para {LANG_NAMES[lang]}] {text}"
-        self.on_result(kind, seg_id, lang, text, pt, time.perf_counter() - submitted)
+        self.on_result(kind, seg_id, lang, text, pt, time.perf_counter() - submitted, replaces)
