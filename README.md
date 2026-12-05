@@ -220,15 +220,47 @@ Installed, Glaux keeps its log in `%LOCALAPPDATA%\Glaux`.
 
 1. Run the normal setup once (`scripts\setup_windows.ps1`): the translation models must be converted.
 2. Install Inno Setup 6: `winget install JRSoftware.InnoSetup`.
-3. Build (the version is set at the top of the script):
+3. Build:
    ```powershell
-   powershell -ExecutionPolicy Bypass -File scripts\build_windows.ps1
+   powershell -ExecutionPolicy Bypass -File scripts\build_windows.ps1 -Version 1.1.0
    ```
    It copies the Whisper models into `models\`, runs the tests, packages the app with PyInstaller
-   and compiles the installer.
+   and compiles the installer. It also writes the installer's SHA-256 to `dist\GlauxSetup-<version>.exe.sha256.txt`.
 
-The installer is not code-signed, so Windows SmartScreen shows "unknown publisher" until it is
-signed with a code-signing certificate. Third-party licenses ship as `THIRD_PARTY_LICENSES.txt`.
+The installer is not code-signed, so Windows SmartScreen shows "Windows protected your PC" until it is
+signed with a code-signing certificate; the customer guide explains how to continue. The installer
+shows the terms of use (`installer\termos-de-uso.txt`) before installing. Third-party licenses ship as
+`THIRD_PARTY_LICENSES.txt`.
+
+## Publishing a release (Hotmart)
+
+Glaux is sold on Hotmart. The members area takes files up to ~100 MB, so the installer is hosted on
+Cloudflare R2 (bucket `glaux-downloads`) and the members area links to it.
+
+1. **Customer guide** (PDF, in Portuguese; source `docs\guia\guia-de-instalacao.html`):
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File scripts\build_guide.ps1 -Version 1.1.0
+   ```
+   Writes `dist\Glaux-Guia-de-Instalacao-<version>.pdf` with the version and SHA-256 filled in
+   (printed by Microsoft Edge or Chrome in headless mode). Upload it to the members area as extra material.
+2. **One-time setup for uploads**: `winget install Rclone.Rclone`, and an R2 API token with
+   *Object Read & Write* on `glaux-downloads` only, saved in your Windows user environment (never in
+   the repository):
+   ```powershell
+   [Environment]::SetEnvironmentVariable("R2_ACCOUNT_ID", "...", "User")
+   [Environment]::SetEnvironmentVariable("R2_ACCESS_KEY_ID", "...", "User")
+   [Environment]::SetEnvironmentVariable("R2_SECRET_ACCESS_KEY", "...", "User")
+   ```
+3. **Upload** the installer and the guide; the script checks the public links and prints them:
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File scripts\upload_release.ps1 -Version 1.1.0
+   ```
+   Paste the installer link into the Hotmart members area. Files keep their version in the name, so
+   each release gets a new link and old ones stay until deleted (`-File <name> -Delete`).
+
+The public address is the bucket's `r2.dev` URL by default. Cloudflare rate-limits `r2.dev`; for a
+custom domain (e.g. `download.luizera.com.br`, once the domain's DNS is on this Cloudflare account),
+connect it in the bucket settings and pass `-BaseUrl https://download.luizera.com.br`.
 
 ## Privacy note
 
