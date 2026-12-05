@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Glaux — Guia de instalação</title>
+<!-- Source of the customer PDF. scripts\build_guide.ps1 fills {{VERSAO}}, {{SHA256}} and {{SUPORTE}}
+     and prints it with Edge/Chrome headless. Placeholders for screenshots are marked with .shot. -->
+<style>
+  @page { size: A4; margin: 18mm 16mm; }
+  * { box-sizing: border-box; }
+  body { font-family: "Segoe UI", Arial, sans-serif; color: #1d232a; font-size: 11pt; line-height: 1.5; margin: 0; }
+  header { border-bottom: 3px solid #f5b234; padding-bottom: 10px; margin-bottom: 18px; }
+  header h1 { font-size: 24pt; margin: 0; letter-spacing: -0.5px; }
+  header p { margin: 2px 0 0; color: #5b6570; }
+  h2 { font-size: 14pt; margin: 22px 0 6px; padding-top: 4px; border-top: 1px solid #e3e6ea; break-after: avoid; }
+  h2 .n { display: inline-block; width: 1.6em; height: 1.6em; line-height: 1.6em; text-align: center;
+          background: #111418; color: #f5b234; border-radius: 50%; font-size: 10pt; margin-right: 6px; vertical-align: 2px; }
+  ol, ul { padding-left: 1.4em; margin: 6px 0; }
+  li { margin: 3px 0; }
+  .btn { display: inline-block; border: 1px solid #b9c0c8; border-radius: 3px; padding: 0 6px; background: #f4f6f8; font-weight: 600; font-size: 10pt; }
+  .note { background: #fff7e6; border-left: 4px solid #f5b234; padding: 8px 12px; margin: 10px 0; break-inside: avoid; }
+  .ok { background: #eef7ee; border-left: 4px solid #4caf50; padding: 8px 12px; margin: 10px 0; break-inside: avoid; }
+  .shot { border: 2px dashed #b9c0c8; color: #5b6570; padding: 18px; text-align: center; margin: 10px 0; font-size: 10pt; break-inside: avoid; }
+  code { font-family: Consolas, monospace; font-size: 9.5pt; background: #f4f6f8; padding: 1px 4px; border-radius: 3px; word-break: break-all; }
+  table { border-collapse: collapse; width: 100%; margin: 6px 0; break-inside: avoid; }
+  td { border: 1px solid #e3e6ea; padding: 5px 8px; vertical-align: top; }
+  td:first-child { width: 32%; font-weight: 600; }
+  footer { margin-top: 24px; color: #5b6570; font-size: 9pt; border-top: 1px solid #e3e6ea; padding-top: 8px; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>🦉 Glaux</h1>
+  <p>Legendas ao vivo em português, 100% no seu computador · Guia de instalação · versão {{VERSAO}}</p>
+</header>
+
+<p>O Glaux escuta o que o seu computador está tocando (uma chamada no Teams, Zoom ou Meet, um vídeo do
+YouTube…) em <b>inglês ou espanhol</b> e mostra legendas em <b>português do Brasil</b> numa janela pequena,
+sempre por cima das outras. Tudo funciona no seu computador: nenhum áudio é enviado para a internet.</p>
+
+<h2><span class="n">1</span>Antes de começar</h2>
+<table>
+  <tr><td>Sistema</td><td>Windows 10 ou 11, 64 bits</td></tr>
+  <tr><td>Espaço livre</td><td>cerca de 2 GB</td></tr>
+  <tr><td>Memória</td><td>8 GB de RAM ou mais</td></tr>
+  <tr><td>Processador</td><td>qualquer processador recente (não precisa de placa de vídeo)</td></tr>
+  <tr><td>Internet</td><td>só para baixar o instalador. Depois de instalado, o Glaux funciona offline.</td></tr>
+</table>
+
+<h2><span class="n">2</span>Baixar o instalador</h2>
+<ol>
+  <li>Na área de membros, clique no link de download do <b>GlauxSetup-{{VERSAO}}.exe</b> (cerca de 740 MB).</li>
+  <li>Espere o download terminar. Ele fica na pasta <b>Downloads</b>.</li>
+</ol>
+<p style="font-size:9.5pt;color:#5b6570">Para quem quiser conferir que o arquivo chegou inteiro e é o original: o código SHA-256 do
+instalador é <code>{{SHA256}}</code>. No PowerShell: <code>Get-FileHash "$HOME\Downloads\GlauxSetup-{{VERSAO}}.exe"</code>
+(o resultado aparece em maiúsculas, é o mesmo código).</p>
+
+<h2><span class="n">3</span>O aviso "O Windows protegeu o computador"</h2>
+<p>Ao abrir o instalador, o Windows pode mostrar uma tela azul dizendo <b>"O Windows protegeu o computador"</b>.
+Isso acontece com programas de desenvolvedores independentes que ainda não são conhecidos pelo Windows. Não é um vírus.</p>
+<ol>
+  <li>Clique em <span class="btn">Mais informações</span> (o link em texto, logo abaixo da mensagem).</li>
+  <li>Confira que o aplicativo é <b>GlauxSetup-{{VERSAO}}.exe</b>.</li>
+  <li>Clique em <span class="btn">Executar assim mesmo</span>.</li>
+</ol>
+<div class="shot">📷 imagem: tela azul "O Windows protegeu o computador" com o link "Mais informações" destacado</div>
+<div class="shot">📷 imagem: a mesma tela com o botão "Executar assim mesmo" destacado</div>
+<div class="note">Faça isso <b>só</b> com o instalador baixado pelo link da área de membros. Não é preciso desligar o
+antivírus nem a proteção do Windows.</div>
+
+<p><b>E se não aparecer o botão "Executar assim mesmo"?</b> Em alguns computadores com Windows 11, o
+<b>Controle Inteligente de Aplicativos</b> (Smart App Control) bloqueia o programa sem oferecer o botão. Nesse caso:</p>
+<ol>
+  <li>Abra <b>Segurança do Windows</b> → <b>Controle de aplicativos e do navegador</b> → <b>Configurações do Controle Inteligente de Aplicativos</b>.</li>
+  <li>Escolha <b>Desativado</b> e abra o instalador de novo.</li>
+</ol>
+<div class="note">Atenção: em muitas versões do Windows, essa proteção não pode ser religada depois sem reinstalar o sistema. Se preferir não
+desativar, fale com o suporte antes (seção 7).</div>
+
+<h2><span class="n">4</span>Instalar</h2>
+<ol>
+  <li>Escolha o idioma e leia os <b>Termos de uso</b>. Marque <b>"Eu aceito o acordo"</b> e clique em <span class="btn">Avançar</span>.</li>
+  <li>Deixe marcada a opção de criar um atalho na Área de Trabalho, se quiser.</li>
+  <li>Clique em <span class="btn">Instalar</span>. Não precisa de senha de administrador.</li>
+  <li>No final, deixe marcado <b>"Executar Glaux"</b> e clique em <span class="btn">Concluir</span>.</li>
+</ol>
+<p>Já tinha uma versão anterior? É só instalar por cima: ela é atualizada.</p>
+
+<h2><span class="n">5</span>Primeira abertura</h2>
+<ol>
+  <li>O Glaux abre uma janela escura na parte de baixo da tela. Na barra de cima aparece o andamento do carregamento.</li>
+  <li>Espere aparecer <b>"Pronto. Ouvindo…"</b>. Na primeira vez pode levar até um minuto.</li>
+  <li>Toque um vídeo ou entre numa chamada em inglês ou espanhol. As legendas aparecem cerca de meio segundo depois de cada pausa.</li>
+</ol>
+<div class="shot">📷 imagem: a janela do Glaux mostrando uma legenda</div>
+<div class="ok">Enquanto a pessoa fala, aparece uma prévia em azul e itálico. Quando ela faz uma pausa, a frase vira legenda
+definitiva. Se uma frase foi cortada por uma pausa curta, o Glaux junta as partes e mostra a frase completa.</div>
+
+<h2><span class="n">6</span>Como usar</h2>
+<table>
+  <tr><td>Idioma</td><td><b>Automático</b> detecta inglês ou espanhol. Se a pessoa fala só um idioma, escolher ele dá legendas um pouco melhores.</td></tr>
+  <tr><td>Original</td><td>mostra ou esconde o texto original acima da tradução.</td></tr>
+  <tr><td>A− / A+</td><td>diminui ou aumenta a letra.</td></tr>
+  <tr><td>⏸ Pausar</td><td>para de escutar até você clicar de novo.</td></tr>
+  <tr><td>Limpar</td><td>apaga as legendas da janela.</td></tr>
+  <tr><td>Salvar</td><td>salva toda a conversa (original e tradução) num arquivo de texto.</td></tr>
+</table>
+<p>A janela pode ser arrastada e redimensionada como qualquer outra.</p>
+
+<h2><span class="n">7</span>Problemas comuns</h2>
+<table>
+  <tr><td>Nenhuma legenda aparece</td><td>Confira se o som está saindo pelo dispositivo padrão do Windows (o mesmo fone ou caixa
+    que você está ouvindo). O Glaux escuta a saída de áudio padrão. Se trocou de fone com o Glaux aberto, feche e abra o Glaux de novo.</td></tr>
+  <tr><td>Legendas atrasadas</td><td>Feche programas pesados. A barra de cima mostra quanto tempo cada legenda levou depois da pausa (normalmente menos de 1 segundo).</td></tr>
+  <tr><td>Antivírus bloqueou</td><td>Alguns antivírus desconfiam de programas novos. Libere o <b>Glaux.exe</b> na pasta
+    <code>%LOCALAPPDATA%\Programs\Glaux</code> nas exceções do antivírus.</td></tr>
+  <tr><td>Música vira legenda?</td><td>Não deveria: o Glaux ignora música e ruído sem fala. Se acontecer, avise o suporte.</td></tr>
+  <tr><td>Desinstalar</td><td>Configurações do Windows → Aplicativos → Glaux → Desinstalar.</td></tr>
+</table>
+
+<h2><span class="n">8</span>Suporte</h2>
+<p>Ficou com dúvida ou encontrou um problema? Fale comigo: <b>{{SUPORTE}}</b>.<br>
+Ajuda muito se você contar o que estava tocando, o idioma e, se possível, mandar o arquivo de registro
+<code>%LOCALAPPDATA%\Glaux\glaux.log</code>.</p>
+
+<footer>Glaux {{VERSAO}} · O Glaux usa os modelos OpenAI Whisper (via faster-whisper) e os modelos de tradução OPUS-MT
+da Universidade de Helsinque (CC BY 4.0). Créditos completos no arquivo THIRD_PARTY_LICENSES.txt, na pasta do programa.</footer>
+</body>
+</html>
