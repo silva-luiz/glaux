@@ -59,7 +59,8 @@ instalador é <code>{{SHA256}}</code>. No PowerShell: <code>Get-FileHash "$HOME\
 
 <h2><span class="n">3</span>O aviso "O Windows protegeu o computador"</h2>
 <p>Ao abrir o instalador, o Windows pode mostrar uma tela azul dizendo <b>"O Windows protegeu o computador"</b>.
-Isso acontece com programas de desenvolvedores independentes que ainda não são conhecidos pelo Windows. Não é um vírus.</p>
+Isso acontece com programas de desenvolvedores independentes que ainda não são conhecidos pelo Windows. Esse aviso não
+quer dizer que o programa tem vírus: ele aparece porque o instalador ainda não tem uma assinatura digital paga.</p>
 <ol>
   <li>Clique em <span class="btn">Mais informações</span> (o link em texto, logo abaixo da mensagem).</li>
   <li>Confira que o aplicativo é <b>GlauxSetup-{{VERSAO}}.exe</b>.</li>
@@ -71,17 +72,20 @@ Isso acontece com programas de desenvolvedores independentes que ainda não são
 antivírus nem a proteção do Windows.</div>
 
 <p><b>E se não aparecer o botão "Executar assim mesmo"?</b> Em alguns computadores com Windows 11, o
-<b>Controle Inteligente de Aplicativos</b> (Smart App Control) bloqueia o programa sem oferecer o botão. Nesse caso:</p>
+<b>Controle Inteligente de Aplicativos</b> (Smart App Control) bloqueia o programa sem oferecer o botão.</p>
+<div class="note">Essa proteção não pode ser liberada só para um programa: a única opção do Windows é desligá-la para o
+<b>computador inteiro</b>, e em muitas versões ela não pode ser religada depois sem reinstalar o sistema.
+Por isso, <b>antes de qualquer coisa, fale com o suporte</b> (seção 8). Se preferir não mexer nessa proteção, você pode
+pedir o reembolso pela Hotmart dentro do prazo de garantia.</div>
+<p>Se, mesmo sabendo disso, você decidir desligar (e só para o instalador baixado pela área de membros):</p>
 <ol>
   <li>Abra <b>Segurança do Windows</b> → <b>Controle de aplicativos e do navegador</b> → <b>Configurações do Controle Inteligente de Aplicativos</b>.</li>
   <li>Escolha <b>Desativado</b> e abra o instalador de novo.</li>
 </ol>
-<div class="note">Atenção: em muitas versões do Windows, essa proteção não pode ser religada depois sem reinstalar o sistema. Se preferir não
-desativar, fale com o suporte antes (seção 7).</div>
 
 <h2><span class="n">4</span>Instalar</h2>
 <ol>
-  <li>Escolha o idioma e leia os <b>Termos de uso</b>. Marque <b>"Eu aceito o acordo"</b> e clique em <span class="btn">Avançar</span>.</li>
+  <li>Na página <b>Acordo de Licença</b>, leia os termos de uso do Glaux. Marque <b>"Eu aceito o acordo"</b> e clique em <span class="btn">Avançar</span>.</li>
   <li>Deixe marcada a opção de criar um atalho na Área de Trabalho, se quiser.</li>
   <li>Clique em <span class="btn">Instalar</span>. Não precisa de senha de administrador.</li>
   <li>No final, deixe marcado <b>"Executar Glaux"</b> e clique em <span class="btn">Concluir</span>.</li>
@@ -114,8 +118,8 @@ definitiva. Se uma frase foi cortada por uma pausa curta, o Glaux junta as parte
   <tr><td>Nenhuma legenda aparece</td><td>Confira se o som está saindo pelo dispositivo padrão do Windows (o mesmo fone ou caixa
     que você está ouvindo). O Glaux escuta a saída de áudio padrão. Se trocou de fone com o Glaux aberto, feche e abra o Glaux de novo.</td></tr>
   <tr><td>Legendas atrasadas</td><td>Feche programas pesados. A barra de cima mostra quanto tempo cada legenda levou depois da pausa (normalmente menos de 1 segundo).</td></tr>
-  <tr><td>Antivírus bloqueou</td><td>Alguns antivírus desconfiam de programas novos. Libere o <b>Glaux.exe</b> na pasta
-    <code>%LOCALAPPDATA%\Programs\Glaux</code> nas exceções do antivírus.</td></tr>
+  <tr><td>Antivírus bloqueou</td><td>Alguns antivírus desconfiam de programas novos. Se o Glaux foi baixado pelo link da área de membros,
+    libere só o <b>Glaux.exe</b> (pasta <code>%LOCALAPPDATA%\Programs\Glaux</code>) nas exceções do antivírus. Não desligue o antivírus.</td></tr>
   <tr><td>Música vira legenda?</td><td>Não deveria: o Glaux ignora música e ruído sem fala. Se acontecer, avise o suporte.</td></tr>
   <tr><td>Desinstalar</td><td>Configurações do Windows → Aplicativos → Glaux → Desinstalar.</td></tr>
 </table>
