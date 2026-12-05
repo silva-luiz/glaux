@@ -194,7 +194,11 @@ audio.py             capture backends (WASAPI / BlackHole) + speech segmentation
 engine.py            worker thread: Whisper transcription, language detection, translation
 translator.py        OPUS-MT translation + European→Brazilian Portuguese fixes
 make_icon.py         draws the owl icon (assets/glaux.png / .ico / .icns)
-scripts/             setup_windows.ps1, setup_mac.sh, shortcut / .app creators
+paths.py             where resources (assets, models) and writable data (logs) live, dev vs. installed
+scripts/             setup scripts, shortcut / .app creators, build_windows.ps1, fetch_models.py
+glaux.spec           PyInstaller build of the app (dist/Glaux/)
+installer/glaux.iss  Inno Setup script of the Windows installer
+tests/               unit tests (pytest)
 test_translator.py   translation check with sample sentences per language
 test_pipeline.py     end-to-end test that replays a .wav as if it were a live call
 ```
@@ -204,6 +208,25 @@ python test_translator.py
 python test_pipeline.py some_audio.wav auto      # 16-bit PCM .wav; language: auto|en|es
                                                  # GLAUX_VERBOSE=1 also prints the engine log
 ```
+
+## Building the Windows installer
+
+Produces `dist\GlauxSetup-<version>.exe` (~700 MB): a per-user installer (no admin rights) with
+a Portuguese wizard, Start menu and Desktop shortcuts, and an uninstaller. Everything Glaux needs is
+inside, including the speech and translation models, so it works offline from the first launch.
+Installed, Glaux keeps its log in `%LOCALAPPDATA%\Glaux`.
+
+1. Run the normal setup once (`scripts\setup_windows.ps1`): the translation models must be converted.
+2. Install Inno Setup 6: `winget install JRSoftware.InnoSetup`.
+3. Build (the version is set at the top of the script):
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File scriptsuild_windows.ps1
+   ```
+   It copies the Whisper models into `models\`, runs the tests, packages the app with PyInstaller
+   and compiles the installer.
+
+The installer is not code-signed, so Windows SmartScreen shows "unknown publisher" until it is
+signed with a code-signing certificate. Third-party licenses ship as `THIRD_PARTY_LICENSES.txt`.
 
 ## Privacy note
 
