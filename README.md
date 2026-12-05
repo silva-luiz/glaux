@@ -27,9 +27,11 @@ sentence appears about 0.5 s after they pause.
 | Stage | What it does | Technology |
 |---|---|---|
 | **Capture** | Records the audio going to your speakers/headset | Windows: WASAPI loopback (`pyaudiowpatch`). macOS: the [BlackHole](https://existential.audio/blackhole/) virtual audio device (`sounddevice`) |
-| **Segmentation** | Energy-based voice detection; a 0.5 s pause closes a sentence. While someone talks, a preview is produced every 0.7 s | `audio.py` |
+| **Segmentation** | Energy-based voice detection, measured against the background noise level (the quietest 10% of the last 3 s), so quiet videos and speech over background music are still heard; a 0.5 s pause closes a sentence. Quiet audio is turned up (up to 30×) before transcription. While someone talks, a preview is produced every 0.7 s | `audio.py` |
+| **Speech check** | Each segment goes through the Silero voice detector first; music or noise without speech is skipped, so it never turns into made-up captions | `engine.py` (Silero, bundled with faster-whisper) |
 | **Speech → text** | Transcribes the sentence and (in *Auto* mode) detects English/Spanish in the same pass, with Whisper `base`. Guarded against Whisper's repetition loops (single decoding pass, token budget per second of audio, repetitive output discarded) | [faster-whisper](https://github.com/SYSTRAN/faster-whisper) (OpenAI Whisper on CTranslate2, int8, CPU) |
 | **Translation** | Translates to Portuguese, forcing the Brazilian variant with the `>>pob<<` token | [OPUS-MT](https://huggingface.co/Helsinki-NLP) models (University of Helsinki), converted to CTranslate2 int8 |
+| **Joining cut sentences** | When a short pause splits a sentence (the first part ends without a period, or the next part starts in lowercase, or it was cut at the 12 s limit), the two parts are translated again as one and the last caption is replaced by the whole sentence | `merge.py` |
 | **Window** | Captions, original text, controls | Tkinter |
 
 These are small, specialised neural networks (~75–240 M parameters), not an LLM. That is why
