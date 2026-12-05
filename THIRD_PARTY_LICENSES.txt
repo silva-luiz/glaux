@@ -35,7 +35,7 @@ SOFTWARE
 * PyAV - BSD 3-Clause. Copyright retained by original committers.
 * FFmpeg (bibliotecas avcodec, avformat, avutil, etc., incluídas pelo PyAV) - GNU LGPL 2.1 ou
   posterior. As bibliotecas são distribuídas como DLLs separadas, sem modificação, na pasta
-  _internalv.libs e podem ser substituídas. Código-fonte: https://ffmpeg.org/download.html
+  _internal\av.libs e podem ser substituídas. Código-fonte: https://ffmpeg.org/download.html
   e https://github.com/PyAV-Org/pyav-ffmpeg
 
 

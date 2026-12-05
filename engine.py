@@ -100,12 +100,17 @@ class Engine(threading.Thread):
         return self._whisper[name]
 
     def run(self):
-        self.translator = Translator()
-        missing = [LANG_NAMES[l] for l in SPOKEN if l not in Translator.available()]
-        # Preload the speech model so the first sentence does not stall.
-        self._get_whisper(self._size(), english_only=self.language == "en")
-        self.on_status("Carregando modelo de tradução…")
-        self.translator._model(self._current if self._current in Translator.available() else "en")
+        try:
+            self.translator = Translator()
+            missing = [LANG_NAMES[l] for l in SPOKEN if l not in Translator.available()]
+            # Preload the speech model so the first sentence does not stall.
+            self._get_whisper(self._size(), english_only=self.language == "en")
+            self.on_status("Carregando modelo de tradução…")
+            self.translator._model(self._current if self._current in Translator.available() else "en")
+        except Exception:
+            log.exception("could not load the models")
+            self.on_status("Erro ao carregar os modelos. Detalhes no arquivo glaux.log")
+            return
         self.on_status(f"Pronto. Ouvindo… (idioma: {LANG_NAMES[self.language]})")
         if missing:
             self.on_status(f"Pronto. Sem modelo de tradução para: {', '.join(missing)} (veja o README)")

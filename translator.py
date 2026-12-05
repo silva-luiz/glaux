@@ -26,7 +26,9 @@ class _Model:
     def __init__(self, path: Path, spm_file: str, opus: bool, threads: int):
         self.opus = opus
         # OPUS-MT keeps source.spm next to model.bin; Argos keeps sentencepiece.model one level up.
-        self.sp = spm.SentencePieceProcessor(model_file=str(path / spm_file if opus else path.parent / spm_file))
+        # Loaded from bytes: on Windows sentencepiece cannot open paths with accents (C:\Users\João).
+        spm_path = path / spm_file if opus else path.parent / spm_file
+        self.sp = spm.SentencePieceProcessor(model_proto=spm_path.read_bytes())
         self.ct2 = ctranslate2.Translator(str(path), device="cpu", compute_type="int8",
                                           inter_threads=1, intra_threads=threads)
 

@@ -25,12 +25,18 @@ Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
 MinVersion=10.0
+; Same name as acquire_single_instance() in app.py: asks to close Glaux before (un)installing.
+AppMutex=Glaux.SingleInstance
 
 [Languages]
 Name: "brazilianportuguese"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
+
+[InstallDelete]
+; An upgrade replaces the whole bundle, so files a newer build no longer ships do not linger.
+Type: filesandordirs; Name: "{app}\_internal"
 
 [Files]
 Source: "..\dist\Glaux\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
