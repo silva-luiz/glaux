@@ -7,6 +7,7 @@ The UI text is in Portuguese on purpose: it is written for Portuguese speakers.
 """
 import argparse
 import logging
+import os
 import queue
 import sys
 import threading
@@ -17,9 +18,9 @@ from tkinter import filedialog
 
 from audio import IS_MAC, IS_WINDOWS, AudioCapture, Segmenter, list_capture_devices
 from engine import LANG_NAMES, Engine
+from paths import ASSETS, data_dir
 
 APP_NAME = "Glaux"
-ASSETS = Path(__file__).parent / "assets"
 FONT = "Segoe UI" if IS_WINDOWS else "Helvetica Neue" if IS_MAC else "DejaVu Sans"
 BG, FG, ORIG_FG, PARTIAL_FG, STATUS_FG, TAG_FG = "#111418", "#f5f5f5", "#8a929c", "#7fb3e0", "#9aa3ad", "#f5b234"
 BTN_BG, BTN_HOVER = "#222831", "#3a4552"
@@ -214,7 +215,7 @@ class App:
         if not self.history:
             return
         path = filedialog.asksaveasfilename(
-            defaultextension=".txt", initialfile=f"glaux_{datetime.now():%Y-%m-%d_%H%M}.txt",
+            defaultextension=".txt", initialdir=str(default_save_dir()), initialfile=f"glaux_{datetime.now():%Y-%m-%d_%H%M}.txt",
             filetypes=[("Texto", "*.txt")])
         if path:
             Path(path).write_text(
@@ -233,14 +234,49 @@ class App:
             self.root.destroy()
 
 
+def rotate_log(log_file: Path) -> Path:
+    """Keeps the previous session's log as glaux.prev.log and returns the file to log to.
+    If the log is locked (another Glaux still running), logs to a per-process file instead."""
+    try:
+        if log_file.exists():
+            log_file.replace(log_file.with_name("glaux.prev.log"))
+        return log_file
+    except OSError:
+        return log_file.with_name(f"glaux.{os.getpid()}.log")
+
+
+_instance_handles = []  # keeps the mutex handles open for the life of the process
+
+
+def acquire_single_instance(name: str = "Glaux.SingleInstance") -> bool:
+    """False if another Glaux already holds the named mutex (Windows). The installer's
+    AppMutex uses the same name, so it can ask the user to close Glaux before (un)installing."""
+    if not IS_WINDOWS:
+        return True
+    import ctypes
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateMutexW.restype = ctypes.c_void_p
+    handle = kernel32.CreateMutexW(None, False, name)
+    if ctypes.get_last_error() == 183:  # ERROR_ALREADY_EXISTS
+        kernel32.CloseHandle(ctypes.c_void_p(handle))
+        return False
+    _instance_handles.append(handle)
+    return True
+
+
+def default_save_dir() -> Path:
+    """Documents if it exists, else the home folder (never the install folder)."""
+    docs = Path.home() / "Documents"
+    return docs if docs.is_dir() else Path.home()
+
+
 def setup_logging():
-    """Logs to glaux.log next to app.py. The app runs without a console (pythonw), so without
+    """Logs to glaux.log in the data folder (see paths.data_dir).
+    The app runs without a console (pythonw), so without
     this an exception in a background thread would silently stop that thread.
     The previous session's log is kept as glaux.prev.log, so a problem can still be diagnosed
     after the app was reopened."""
-    log_file = Path(__file__).parent / "glaux.log"
-    if log_file.exists():
-        log_file.replace(log_file.with_name("glaux.prev.log"))
+    log_file = rotate_log(data_dir() / "glaux.log")
     logging.basicConfig(
         filename=log_file, filemode="w", level=logging.INFO, encoding="utf-8",
         format="%(asctime)s.%(msecs)03d %(threadName)-10s %(levelname)-5s %(message)s", datefmt="%H:%M:%S")
@@ -251,6 +287,12 @@ def setup_logging():
 
 
 def main():
+    if not acquire_single_instance():
+        root = tk.Tk()
+        root.withdraw()
+        from tkinter import messagebox
+        messagebox.showinfo(APP_NAME, "O Glaux já está aberto.")
+        return
     setup_logging()
     ap = argparse.ArgumentParser(description="Glaux - real-time English/Spanish -> Brazilian Portuguese captions (local)")
     ap.add_argument("--lang", default="auto", choices=list(LANG_NAMES),

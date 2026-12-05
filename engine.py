@@ -20,6 +20,7 @@ import numpy as np  # noqa: E402
 from faster_whisper import WhisperModel  # noqa: E402
 from faster_whisper.audio import pad_or_trim  # noqa: E402
 
+from paths import whisper_source  # noqa: E402
 from translator import Translator  # noqa: E402
 
 log = logging.getLogger("glaux.engine")
@@ -95,16 +96,21 @@ class Engine(threading.Thread):
         name = f"{size}.en" if english_only and size in ("tiny", "base", "small", "medium") else size
         if name not in self._whisper:
             self.on_status(f"Carregando modelo de fala ({name})… na 1ª vez ele é baixado (~150-500 MB)")
-            self._whisper[name] = WhisperModel(name, device="cpu", compute_type="int8", cpu_threads=self.threads)
+            self._whisper[name] = WhisperModel(whisper_source(name), device="cpu", compute_type="int8", cpu_threads=self.threads)
         return self._whisper[name]
 
     def run(self):
-        self.translator = Translator()
-        missing = [LANG_NAMES[l] for l in SPOKEN if l not in Translator.available()]
-        # Preload the speech model so the first sentence does not stall.
-        self._get_whisper(self._size(), english_only=self.language == "en")
-        self.on_status("Carregando modelo de tradução…")
-        self.translator._model(self._current if self._current in Translator.available() else "en")
+        try:
+            self.translator = Translator()
+            missing = [LANG_NAMES[l] for l in SPOKEN if l not in Translator.available()]
+            # Preload the speech model so the first sentence does not stall.
+            self._get_whisper(self._size(), english_only=self.language == "en")
+            self.on_status("Carregando modelo de tradução…")
+            self.translator._model(self._current if self._current in Translator.available() else "en")
+        except Exception:
+            log.exception("could not load the models")
+            self.on_status("Erro ao carregar os modelos. Detalhes no arquivo glaux.log")
+            return
         self.on_status(f"Pronto. Ouvindo… (idioma: {LANG_NAMES[self.language]})")
         if missing:
             self.on_status(f"Pronto. Sem modelo de tradução para: {', '.join(missing)} (veja o README)")
