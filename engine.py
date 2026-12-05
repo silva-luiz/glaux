@@ -38,6 +38,17 @@ _HALLUCINATIONS = {
 }
 
 
+def keep_segment(no_speech: float, logprob: float, compression: float) -> bool:
+    """Whether a transcribed piece is kept. Dropped only for a repetition loop, for what Whisper
+    itself treats as silence (likely no speech AND low confidence), or for very low confidence.
+    (Requiring every signal to look good threw away well-recognised sentences.)"""
+    if compression > 2.4:
+        return False
+    if no_speech > 0.6 and logprob < -1.0:
+        return False
+    return logprob >= -1.5
+
+
 def default_threads() -> int:
     """One thread per physical core (logical CPUs / 2) works best for CTranslate2."""
     return max(2, (os.cpu_count() or 4) // 2)
@@ -166,7 +177,7 @@ class Engine(threading.Thread):
             # Segments are produced lazily, so consume them while the override is in place.
             parts = []
             for s in segments:
-                if s.no_speech_prob < 0.6 and s.avg_logprob > -1.0 and s.compression_ratio <= 2.4:
+                if keep_segment(s.no_speech_prob, s.avg_logprob, s.compression_ratio):
                     parts.append(s.text.strip())
                 else:  # likely not speech, or a repetition loop
                     log.info("  dropped (no_speech=%.2f, logprob=%.2f, repetition=%.1f): %r",

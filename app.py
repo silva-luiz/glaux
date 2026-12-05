@@ -26,6 +26,18 @@ BG, FG, ORIG_FG, PARTIAL_FG, STATUS_FG, TAG_FG = "#111418", "#f5f5f5", "#8a929c"
 BTN_BG, BTN_HOVER = "#222831", "#3a4552"
 
 
+HISTORY_MAX = 500
+
+
+def apply_final(history: list, entry: tuple, replaces: int | None) -> list:
+    """Adds a finished caption to the history. `entry` = (time, language, original, portuguese, seg_id).
+    If `replaces` is the seg_id of the last caption (a sentence that a short pause had cut was
+    joined), that caption is swapped for the joined one, keeping its time; otherwise it is added."""
+    if replaces is not None and history and history[-1][4] == replaces:
+        return history[:-1] + [(history[-1][0], *entry[1:])]
+    return (history + [entry])[-HISTORY_MAX:]
+
+
 class FlatButton(tk.Label):
     """Label-based button. Native tk.Button/OptionMenu ignore background colours on macOS,
     which would make white text unreadable, so we draw our own."""
@@ -42,7 +54,7 @@ class App:
     def __init__(self, root: tk.Tk, args):
         self.root, self.args = root, args
         self.ui_q: queue.Queue = queue.Queue()
-        self.history: list[tuple[str, str, str, str]] = []  # (time, language, original, portuguese)
+        self.history: list[tuple[str, str, str, str, int]] = []  # (time, language, original, portuguese, seg_id)
         self.partial = ("", "", "")                          # (language, original, portuguese)
         self.font_size = args.font
         self.show_orig = not args.hide_original
@@ -116,8 +128,8 @@ class App:
         self.text.config(state="disabled")
 
     # --- called from worker threads: only enqueue; Tk widgets are updated in poll() ---
-    def on_result(self, kind, seg_id, lang, orig, pt, secs):
-        self.ui_q.put(("result", kind, lang, orig, pt, secs))
+    def on_result(self, kind, seg_id, lang, orig, pt, secs, replaces=None):
+        self.ui_q.put(("result", kind, seg_id, lang, orig, pt, secs, replaces))
 
     def on_status(self, msg):
         self.ui_q.put(("status", msg))
@@ -132,12 +144,12 @@ class App:
             if item[0] == "status":
                 self.status.config(text=item[1])
                 continue
-            _, kind, lang, orig, pt, secs = item
+            _, kind, seg_id, lang, orig, pt, secs, replaces = item
             if kind == "final":
                 self.partial = ("", "", "")
                 if orig:
-                    self.history.append((datetime.now().strftime("%H:%M:%S"), lang, orig, pt))
-                    self.history = self.history[-500:]
+                    self.history = apply_final(
+                        self.history, (datetime.now().strftime("%H:%M:%S"), lang, orig, pt, seg_id), replaces)
                     # secs = from the end of the sentence (pause detected) to the caption being ready
                     self.status.config(text=f"Ouvindo {LANG_NAMES[lang].lower()}… "
                                             f"(legenda {secs:.1f}s após a pausa)")
@@ -156,7 +168,7 @@ class App:
         t = self.text
         t.config(state="normal")
         t.delete("1.0", "end")
-        for _, lang, orig, pt in self.history[-30:]:
+        for _, lang, orig, pt, _ in self.history[-30:]:
             self._insert(lang, orig, pt, "pt")
             t.insert("end", "\n\n")
         lang, orig, pt = self.partial
@@ -219,7 +231,7 @@ class App:
             filetypes=[("Texto", "*.txt")])
         if path:
             Path(path).write_text(
-                "\n\n".join(f"[{h}]\n{lang.upper()}: {orig}\nPT: {pt}" for h, lang, orig, pt in self.history),
+                "\n\n".join(f"[{h}]\n{lang.upper()}: {orig}\nPT: {pt}" for h, lang, orig, pt, _ in self.history),
                 encoding="utf-8")
             self.status.config(text=f"Salvo em {path}")
 
