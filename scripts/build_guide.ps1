@@ -1,9 +1,9 @@
 ﻿# Glaux - builds the customer installation guide: dist\Glaux-Guia-de-Instalacao-<version>.pdf
-#   powershell -ExecutionPolicy Bypass -File scripts\build_guide.ps1 -Support "seu-contato@exemplo.com" [-Version 1.1.0]
+#   powershell -ExecutionPolicy Bypass -File scripts\build_guide.ps1 [-Version 1.1.0] [-Support "outro contato"]
 # Run after scripts\build_windows.ps1: the guide shows the installer's SHA-256 (dist\GlauxSetup-<version>.exe.sha256.txt).
 # Source: docs\guia\guia-de-instalacao.html, printed to PDF by Microsoft Edge (or Chrome) in headless mode.
 param(
-    [Parameter(Mandatory = $true)][string]$Support,
+    [string]$Support = "pela área de membros da Hotmart",
     [string]$Version = "1.1.0"
 )
 $ErrorActionPreference = "Stop"
