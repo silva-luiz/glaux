@@ -220,7 +220,7 @@ Installed, Glaux keeps its log in `%LOCALAPPDATA%\Glaux`.
 2. Install Inno Setup 6: `winget install JRSoftware.InnoSetup`.
 3. Build (the version is set at the top of the script):
    ```powershell
-   powershell -ExecutionPolicy Bypass -File scriptsuild_windows.ps1
+   powershell -ExecutionPolicy Bypass -File scripts\build_windows.ps1
    ```
    It copies the Whisper models into `models\`, runs the tests, packages the app with PyInstaller
    and compiles the installer.
