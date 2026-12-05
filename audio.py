@@ -11,6 +11,7 @@ import logging
 import queue
 import sys
 import threading
+from collections import deque
 
 import numpy as np
 
@@ -148,12 +149,41 @@ def list_capture_devices() -> list[tuple[int, str]]:
 
 
 # --------------------------------------------------------------------------- segmentation
+VAD_FLOOR = 0.0008    # lowest loudness (RMS) ever treated as speech; loopback silence is exactly 0
+VAD_RATIO = 3.0       # speech must be this many times louder than the background noise floor
+
+
+class NoiseFloor:
+    """Background noise level: the quietest 10% of the last ~3 s of frames.
+
+    (An average of the frames that looked quiet climbed during continuous speech, because the
+    quiet bits between syllables pulled it up, until the threshold sat above the voice itself.)"""
+
+    def __init__(self, frames: int = 100, percentile: float = 10.0):
+        self._recent: deque = deque(maxlen=frames)
+        self._pct = percentile
+
+    def update(self, rms: float) -> float:
+        self._recent.append(rms)
+        return float(np.percentile(self._recent, self._pct))
+
+
+def normalize(audio: np.ndarray, target_rms: float = 0.1, max_gain: float = 30.0) -> np.ndarray:
+    """Turns quiet audio up to `target_rms` before Whisper hears it (a video at low volume).
+    Never turns audio down, and caps the gain so background hiss is not blown up."""
+    rms = float(np.sqrt(np.mean(audio ** 2))) if len(audio) else 0.0
+    if rms == 0.0:
+        return audio
+    gain = min(max_gain, max(1.0, target_rms / rms))
+    return (audio * gain).astype(np.float32)
+
+
 class Segmenter(threading.Thread):
     """Groups audio into utterances using a simple energy-based voice detector.
 
     Emits ('partial', id, audio) every `partial_every` seconds while someone is speaking,
-    and ('final', id, audio) once they pause for `silence_end` seconds (or the utterance
-    reaches `max_len` seconds, in which case it is split)."""
+    and ('final', id, audio, cut=...) once they pause for `silence_end` seconds (cut=False) or the
+    utterance reaches `max_len` seconds and is split mid-speech (cut=True). Audio is normalized."""
 
     def __init__(self, source: queue.Queue, on_segment, silence_end=0.5, max_len=12.0,
                  partial_every=0.7, min_speech=0.35):
@@ -170,7 +200,8 @@ class Segmenter(threading.Thread):
 
     def run(self):
         buf = np.zeros(0, dtype=np.float32)
-        noise = 0.002
+        floor = NoiseFloor()
+        noise = 0.0
         preroll: list[np.ndarray] = []
         seg: list[np.ndarray] = []
         seg_id, speech_frames, silent_frames, since_partial = 0, 0, 0, 0
@@ -183,7 +214,7 @@ class Segmenter(threading.Thread):
                 log.info("heartbeat: in_speech=%s seg=%.1fs speech=%d silent=%d noise=%.4f "
                          "threshold=%.4f level=%.4f queued_chunks=%d paused=%s",
                          in_speech, len(seg) * FRAME / SR, speech_frames, silent_frames, noise,
-                         max(0.006, noise * 3.0), self.level, self.source.qsize(), self.paused)
+                         max(VAD_FLOOR, noise * VAD_RATIO), self.level, self.source.qsize(), self.paused)
             try:
                 chunk = self.source.get(timeout=0.1)
             except queue.Empty:
@@ -199,9 +230,8 @@ class Segmenter(threading.Thread):
                 frame, buf = buf[:FRAME], buf[FRAME:]
                 rms = float(np.sqrt(np.mean(frame ** 2)))
                 self.level = rms
-                is_speech = rms > max(0.006, noise * 3.0)
-                if not is_speech:
-                    noise = 0.95 * noise + 0.05 * rms  # track the background noise level
+                noise = floor.update(rms)
+                is_speech = rms > max(VAD_FLOOR, noise * VAD_RATIO)
 
                 if not in_speech:
                     preroll = (preroll + [frame])[-10:]  # keep 300 ms before speech starts
@@ -226,7 +256,9 @@ class Segmenter(threading.Thread):
                         audio = np.concatenate(seg[: len(seg) - max(0, silent_frames - 8)])
                         log.info("final %d: %.1fs (%s, noise=%.4f)", seg_id, len(audio) / SR,
                                  "pause" if ended else "max length", noise)
-                        self.on_segment("final", seg_id, audio)
+                        # Quiet audio is turned up for Whisper; cut=True tells the engine the
+                        # sentence was split mid-speech at max_len, so it should join the next piece.
+                        self.on_segment("final", seg_id, normalize(audio), cut=not ended)
                     in_speech, seg, preroll = False, [], []
                     if not ended:  # cut in the middle of speech: continue in a new segment
                         in_speech, seg_id, seg = True, seg_id + 1, []
@@ -236,4 +268,4 @@ class Segmenter(threading.Thread):
                     # Only while the person is actually talking: a preview started during a pause
                     # would keep the worker busy right when the final sentence arrives.
                     since_partial = 0
-                    self.on_segment("partial", seg_id, np.concatenate(seg))
+                    self.on_segment("partial", seg_id, normalize(np.concatenate(seg)))

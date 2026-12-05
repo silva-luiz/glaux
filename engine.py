@@ -76,10 +76,11 @@ class Engine(threading.Thread):
         self._halt = False
 
     # --- API used by the other threads ---
-    def submit(self, kind, seg_id, audio: np.ndarray):
+    def submit(self, kind, seg_id, audio: np.ndarray, cut: bool = False):
+        """`cut` = the segmenter split this final at its maximum length, in the middle of speech."""
         with self._cv:
             if kind == "final":
-                self._finals.append((seg_id, audio, time.perf_counter()))
+                self._finals.append((seg_id, audio, time.perf_counter(), cut))
                 if self._partial and self._partial[0] <= seg_id:
                     self._partial = None
             else:
@@ -133,9 +134,9 @@ class Engine(threading.Thread):
                 if self._halt:
                     return
                 if self._finals:  # finals take priority over partials
-                    kind, (seg_id, audio, submitted) = "final", self._finals.popleft()
+                    kind, (seg_id, audio, submitted, cut) = "final", self._finals.popleft()
                 else:
-                    kind, (seg_id, audio, submitted) = "partial", self._partial
+                    kind, (seg_id, audio, submitted), cut = "partial", self._partial, False
                     self._partial = None
                     if seg_id <= self._last_final_id:
                         continue
@@ -144,7 +145,7 @@ class Engine(threading.Thread):
             log.info("start %s %d (%.1fs audio, waited %.2fs, %d finals queued)",
                      kind, seg_id, len(audio) / 16000, t0 - submitted, len(self._finals))
             try:
-                self._process(kind, seg_id, audio, language, submitted)
+                self._process(kind, seg_id, audio, language, submitted, cut)
             except Exception as e:  # one bad segment must not take the app down
                 log.exception("error processing %s %d", kind, seg_id)
                 self.on_status(f"Erro ao processar áudio: {e}")
@@ -210,7 +211,7 @@ class Engine(threading.Thread):
             self._current = best
         return self._current, encoder_output
 
-    def _process(self, kind, seg_id, audio, language, submitted):
+    def _process(self, kind, seg_id, audio, language, submitted, cut=False):
         whisper = self._get_whisper(self._size(), english_only=language == "en")
         encoder_output = None
         if language == "auto" and kind == "final":

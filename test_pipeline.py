@@ -75,12 +75,12 @@ def main(path, language="auto", gain_db=0.0):
     eng.start()
     ready.get()
 
-    def submit(kind, seg_id, audio):
+    def submit(kind, seg_id, audio, cut=False):
         if kind == "final":
             closed.append(seg_id)
             print(f"  -> segment {seg_id} closed: {len(audio) / 16000:.1f}s of audio "
                   f"(t={time.perf_counter() - start['t']:.1f}s)")
-        eng.submit(kind, seg_id, audio)
+        eng.submit(kind, seg_id, audio, cut)
 
     src = queue.Queue()
     seg = Segmenter(src, submit)
