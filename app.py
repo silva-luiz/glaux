@@ -17,9 +17,9 @@ from tkinter import filedialog
 
 from audio import IS_MAC, IS_WINDOWS, AudioCapture, Segmenter, list_capture_devices
 from engine import LANG_NAMES, Engine
+from paths import ASSETS, data_dir
 
 APP_NAME = "Glaux"
-ASSETS = Path(__file__).parent / "assets"
 FONT = "Segoe UI" if IS_WINDOWS else "Helvetica Neue" if IS_MAC else "DejaVu Sans"
 BG, FG, ORIG_FG, PARTIAL_FG, STATUS_FG, TAG_FG = "#111418", "#f5f5f5", "#8a929c", "#7fb3e0", "#9aa3ad", "#f5b234"
 BTN_BG, BTN_HOVER = "#222831", "#3a4552"
@@ -234,11 +234,12 @@ class App:
 
 
 def setup_logging():
-    """Logs to glaux.log next to app.py. The app runs without a console (pythonw), so without
+    """Logs to glaux.log in the data folder (see paths.data_dir).
+    The app runs without a console (pythonw), so without
     this an exception in a background thread would silently stop that thread.
     The previous session's log is kept as glaux.prev.log, so a problem can still be diagnosed
     after the app was reopened."""
-    log_file = Path(__file__).parent / "glaux.log"
+    log_file = data_dir() / "glaux.log"
     if log_file.exists():
         log_file.replace(log_file.with_name("glaux.prev.log"))
     logging.basicConfig(

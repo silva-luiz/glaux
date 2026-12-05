@@ -13,7 +13,8 @@ from pathlib import Path
 import ctranslate2
 import sentencepiece as spm
 
-MODELS = Path(__file__).parent / "models"
+from paths import MODELS
+
 OPUS_DIRS = {"en": MODELS / "opus-mt-en-ptbr", "es": MODELS / "opus-mt-itc-ptbr"}
 ARGOS_DIR = MODELS / "translate-en_pt-1_9"
 

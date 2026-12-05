@@ -20,6 +20,7 @@ import numpy as np  # noqa: E402
 from faster_whisper import WhisperModel  # noqa: E402
 from faster_whisper.audio import pad_or_trim  # noqa: E402
 
+from paths import whisper_source  # noqa: E402
 from translator import Translator  # noqa: E402
 
 log = logging.getLogger("glaux.engine")
@@ -95,7 +96,7 @@ class Engine(threading.Thread):
         name = f"{size}.en" if english_only and size in ("tiny", "base", "small", "medium") else size
         if name not in self._whisper:
             self.on_status(f"Carregando modelo de fala ({name})… na 1ª vez ele é baixado (~150-500 MB)")
-            self._whisper[name] = WhisperModel(name, device="cpu", compute_type="int8", cpu_threads=self.threads)
+            self._whisper[name] = WhisperModel(whisper_source(name), device="cpu", compute_type="int8", cpu_threads=self.threads)
         return self._whisper[name]
 
     def run(self):
