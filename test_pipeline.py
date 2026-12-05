@@ -1,13 +1,15 @@
 """End-to-end pipeline test without the UI: replays a .wav file in real time, as if it
 were playing in a call, through the segmenter and the engine.
 
-Usage: python test_pipeline.py audio.wav [auto|en|es]
+Usage: python test_pipeline.py audio.wav [auto|en|es] [--gain-db X]
+--gain-db scales the audio first (e.g. -20 simulates a video played at low volume).
 The .wav must be 16-bit PCM (any sample rate, mono or stereo).
 Set GLAUX_VERBOSE=1 to also print the engine/segmenter log.
 
 At the end it prints a summary: captions produced, latency after each sentence closed, and
 the longest time the worker spent on a single segment (a stuck worker shows up there).
 """
+import argparse
 import logging
 import os
 import queue
@@ -35,7 +37,7 @@ class _JobTimes(logging.Handler):
             self.jobs.append((float(m.group(3)), f"{m.group(1)} {m.group(2)}"))
 
 
-def main(path, language="auto"):
+def main(path, language="auto", gain_db=0.0):
     jobs = _JobTimes()
     logging.getLogger("glaux").addHandler(jobs)
     logging.getLogger("glaux").setLevel(logging.INFO)
@@ -47,11 +49,11 @@ def main(path, language="auto"):
     with wave.open(path) as w:
         rate, ch = w.getframerate(), w.getnchannels()
         raw = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768
-    audio = _resample(raw.reshape(-1, ch).mean(axis=1), rate)
+    audio = _resample(raw.reshape(-1, ch).mean(axis=1), rate) * np.float32(10 ** (gain_db / 20))
 
     ready = queue.Queue()
     start = {}
-    closed, latencies = [], []
+    closed, latencies, empty = [], [], []
 
     def on_status(msg):
         print("[status]", msg)
@@ -64,6 +66,8 @@ def main(path, language="auto"):
             lag = time.perf_counter() - start["t"]
             print(f"\n[seg {seg_id}] caption ready {secs:.2f}s after the sentence closed (t={lag:.1f}s)\n"
                   f"  {lang.upper()}: {orig}\n  PT: {pt}")
+        elif kind == "final":
+            empty.append(seg_id)
         elif kind == "partial":
             print(f"  (partial {seg_id}) {pt}")
 
@@ -91,7 +95,7 @@ def main(path, language="auto"):
 
     print("\n===== summary =====")
     print(f"sentences closed: {len(closed)}   captions shown: {len(latencies)}   "
-          f"still queued: {len(eng._finals)}")
+          f"still queued: {len(eng._finals)}   empty finals: {len(empty)}")
     if latencies:
         print(f"caption latency after sentence closed: median {np.median(latencies):.2f}s, "
               f"worst {max(latencies):.2f}s")
@@ -101,4 +105,9 @@ def main(path, language="auto"):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], *sys.argv[2:])
+    ap = argparse.ArgumentParser()
+    ap.add_argument("path")
+    ap.add_argument("language", nargs="?", default="auto", choices=["auto", "en", "es"])
+    ap.add_argument("--gain-db", type=float, default=0.0)
+    a = ap.parse_args()
+    main(a.path, a.language, a.gain_db)
