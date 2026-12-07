@@ -134,3 +134,9 @@ def test_translation_keeps_terms(translator, src, must_have, must_not_have):
     out = translator.translate(src, "en", ["Jean", "Murilo"])
     assert must_have in out and must_not_have not in out.lower(), out
 
+
+def test_capital_a_grave_restored():
+    from translator import _to_ptbr
+    assert _to_ptbr("<unk>s vezes falha.") == "Às vezes falha."
+    assert _to_ptbr("<unk> noite.") == "À noite."
+    assert _to_ptbr("x<unk>y") == "xy"

@@ -115,9 +115,13 @@ _GERUND_RE = re.compile(
     r"\b(estou|está|estás|estamos|estão|estava|estavas|estávamos|estavam|esteve|estar|estive|continua|continuamos|continuam|fica|ficam)"
     r"\s+a\s+(\w+?)(ar|er|ir|or)\b", re.IGNORECASE)
 _GERUND_END = {"ar": "ando", "er": "endo", "ir": "indo", "or": "ondo"}
+_UNK_A_RE = re.compile(r"<unk>(?=s?\s)")
 
 
 def _to_ptbr(text: str) -> str:
+    # The English model has no capital "À": "Sometimes" came out as "<unk>s vezes", "At night" as
+    # "<unk> noite". Any other unknown character is dropped rather than shown as "<unk>".
+    text = _UNK_A_RE.sub("À", text).replace("<unk>", "")
     text = _GERUND_RE.sub(lambda m: f"{m.group(1)} {m.group(2)}{_GERUND_END[m.group(3).lower()]}", text)
     for pt, br in _PTBR_PHRASES.items():
         text = text.replace(pt, br)
