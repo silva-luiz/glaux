@@ -19,6 +19,7 @@ from tkinter import filedialog
 from audio import IS_MAC, IS_WINDOWS, AudioCapture, Segmenter, list_capture_devices
 from engine import LANG_NAMES, Engine
 from paths import ASSETS, data_dir
+from vocabulary import load_terms, parse_terms, save_terms
 
 APP_NAME = "Glaux"
 FONT = "Segoe UI" if IS_WINDOWS else "Helvetica Neue" if IS_MAC else "DejaVu Sans"
@@ -85,6 +86,7 @@ class App:
         self.orig_btn = FlatButton(bar, self._orig_label(), lambda e: self.toggle_original())
         buttons = [self.lang_btn, self.pause_btn, self.orig_btn,
                    FlatButton(bar, "A−", lambda e: self.zoom(-2)), FlatButton(bar, "A+", lambda e: self.zoom(2)),
+                   FlatButton(bar, "Nomes", lambda e: self.edit_vocabulary()),
                    FlatButton(bar, "Limpar", lambda e: self.clear()), FlatButton(bar, "Salvar", lambda e: self.save())]
         for b in buttons:
             b.pack(side="left", padx=2)
@@ -96,8 +98,9 @@ class App:
         self._apply_fonts()
 
         # --- pipeline: capture -> segmenter -> engine (whisper + translation) -> ui_q -> poll() ---
+        self.vocab_file = data_dir() / "vocabulario.txt"
         self.engine = Engine(self.on_result, self.on_status, language=args.lang,
-                             threads=args.threads, model=args.model)
+                             threads=args.threads, model=args.model, vocabulary=load_terms(self.vocab_file))
         try:
             self.capture = AudioCapture(args.device)
         except Exception as e:  # typically: BlackHole not installed on macOS
@@ -222,6 +225,44 @@ class App:
     def clear(self):
         self.history, self.partial = [], ("", "", "")
         self.redraw()
+
+    def edit_vocabulary(self):
+        """Names and terms of the user's meetings: Whisper is hinted with them and the translation
+        keeps them as they are (vocabulary.py). Saved in vocabulario.txt, applied right away."""
+        if getattr(self, "_vocab_win", None) and self._vocab_win.winfo_exists():
+            self._vocab_win.lift()
+            return
+        win = self._vocab_win = tk.Toplevel(self.root, bg=BG, padx=12, pady=10)
+        win.title(f"{APP_NAME} — nomes e termos")
+        win.attributes("-topmost", True)  # the caption window is on top too
+        win.transient(self.root)
+        tk.Label(win, text="Nomes e termos das suas reuniões, um por linha:\n"
+                           "pessoas, empresas, produtos, sistemas, siglas.",
+                 bg=BG, fg=FG, justify="left", font=(FONT, 10)).pack(anchor="w")
+        tk.Label(win, text="O Glaux passa a reconhecer essas palavras e não as traduz.\n"
+                           "Liste só o que aparece nas reuniões: uma lista enxuta funciona melhor.",
+                 bg=BG, fg=STATUS_FG, justify="left", font=(FONT, 9)).pack(anchor="w", pady=(2, 6))
+        box = tk.Text(win, width=40, height=12, bg=BTN_BG, fg=FG, insertbackground=FG,
+                      relief="flat", font=(FONT, 11), padx=6, pady=4)
+        box.pack(fill="both", expand=True)
+        box.insert("1.0", "\n".join(load_terms(self.vocab_file)))
+        box.focus_set()
+
+        def save(_e=None):
+            terms = parse_terms(box.get("1.0", "end"))
+            try:
+                save_terms(self.vocab_file, terms)
+            except OSError as err:
+                self.status.config(text=f"Não foi possível salvar a lista: {err}")
+                return
+            self.engine.set_vocabulary(terms)
+            self.status.config(text=f"Lista salva: {len(terms)} nome(s) e termo(s).")
+            win.destroy()
+
+        row = tk.Frame(win, bg=BG)
+        row.pack(fill="x", pady=(8, 0))
+        FlatButton(row, "Cancelar", lambda e: win.destroy()).pack(side="right", padx=2)
+        FlatButton(row, "Salvar lista", save).pack(side="right", padx=2)
 
     def save(self):
         if not self.history:

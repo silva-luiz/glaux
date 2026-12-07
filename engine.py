@@ -24,6 +24,7 @@ from faster_whisper.vad import VadOptions, get_speech_timestamps  # noqa: E402
 from merge import Merger  # noqa: E402
 from paths import whisper_source  # noqa: E402
 from translator import Translator  # noqa: E402
+from vocabulary import hotwords  # noqa: E402
 
 log = logging.getLogger("glaux.engine")
 
@@ -31,6 +32,13 @@ LANG_NAMES = {"auto": "Automático", "en": "Inglês", "es": "Espanhol"}
 SPOKEN = ("en", "es")  # languages Glaux listens to (French was dropped: quality was not good enough)
 WHISPER_SIZE = "base"
 MAX_TOKENS = 300  # per segment (segments are at most 12 s long); Whisper's own maximum is 448
+WHISPER_CONTEXT = 448  # prompt (hint words + ~4 special tokens) + new tokens must fit in it
+
+
+def token_budget(audio_secs: float, prompt_tokens: int) -> int:
+    """New tokens allowed for a segment: proportional to the audio (cuts repetition loops short),
+    and never so many that the hint-word prompt and the output overflow Whisper's context."""
+    return max(1, min(MAX_TOKENS, int(audio_secs * 18) + 20, WHISPER_CONTEXT - prompt_tokens - 8))
 
 # Phrases Whisper tends to "hallucinate" on non-speech audio; dropped when they make up the whole segment.
 _HALLUCINATIONS = {
@@ -77,7 +85,7 @@ class Engine(threading.Thread):
     `secs` is the time from the moment the sentence closed until its caption was ready
     (queue wait + transcription + translation)."""
 
-    def __init__(self, on_result, on_status, language="auto", threads=None, model=None):
+    def __init__(self, on_result, on_status, language="auto", threads=None, model=None, vocabulary=None):
         super().__init__(daemon=True)
         self.on_result, self.on_status = on_result, on_status
         self.threads = threads or default_threads()
@@ -91,6 +99,8 @@ class Engine(threading.Thread):
         self._current = "en" if language == "auto" else language  # language currently in use in auto mode
         self._halt = False
         self._merger = Merger()  # joins sentences cut by short pauses (used by the worker thread only)
+        self._hint_cache: dict = {}
+        self.set_vocabulary(vocabulary or ())
 
     # --- API used by the other threads ---
     def submit(self, kind, seg_id, audio: np.ndarray, cut: bool = False):
@@ -111,6 +121,12 @@ class Engine(threading.Thread):
                 self._current = lang
             self._merger.reset()
             self._cv.notify()
+
+    def set_vocabulary(self, terms):
+        """The user's names and terms: hints for speech recognition, kept as they are in translation.
+        One tuple assignment, so the worker thread always sees a consistent pair."""
+        terms = tuple(terms)
+        self._vocab = (terms, hotwords(terms))
 
     def stop(self):
         with self._cv:
@@ -179,6 +195,7 @@ class Engine(threading.Thread):
                 del whisper.encode
                 return _cached
             whisper.encode = encode_once
+        hints = self._vocab[1]
         try:
             segments, _ = whisper.transcribe(
                 audio, language=lang, beam_size=1 if kind == "partial" else 3,
@@ -190,8 +207,11 @@ class Engine(threading.Thread):
                 #  - a token budget proportional to the audio, so a loop is cut off early. Measured on
                 #    a fast talker: ~9 tokens/s truncated real sentences, ~13/s was enough; 18/s + 20
                 #    leaves margin and still caps a loop far below the default 448 tokens.
-                temperature=0.0, max_new_tokens=min(MAX_TOKENS, int(len(audio) / 16000 * 18) + 20),
+                temperature=0.0, max_new_tokens=token_budget(len(audio) / 16000, self._hint_tokens(whisper, hints)),
                 condition_on_previous_text=False, without_timestamps=True, vad_filter=False,
+                # The user's names and terms (vocabulary.py): without them "Murilo" became
+                # "Timurilo" and "Luis Paiva" became "Luis Piver" in a real meeting.
+                hotwords=hints,
             )
             # Segments are produced lazily, so consume them while the override is in place.
             parts = []
@@ -204,6 +224,16 @@ class Engine(threading.Thread):
         finally:
             whisper.__dict__.pop("encode", None)
         return " ".join(p for p in parts if p).strip()
+
+    def _hint_tokens(self, whisper: WhisperModel, hints: str | None) -> int:
+        """Length in tokens of the hint-word prompt (faster-whisper cuts it at half the context)."""
+        if not hints:
+            return 0
+        key = (id(whisper), hints)
+        if key not in self._hint_cache:
+            n = len(whisper.hf_tokenizer.encode(" " + hints.strip(), add_special_tokens=False).ids)
+            self._hint_cache = {key: min(n, WHISPER_CONTEXT // 2 - 1)}  # only the current list matters
+        return self._hint_cache[key]
 
     def _detect(self, whisper: WhisperModel, audio):
         """Detects English or Spanish and returns (language, encoder_output) so transcription can reuse
@@ -261,7 +291,7 @@ class Engine(threading.Thread):
             if replaces is not None:
                 log.info("  final %d joins %d: %r", seg_id, replaces, text[:120])
         if lang in Translator.available():
-            pt = self.translator.translate(text, lang)
+            pt = self.translator.translate(text, lang, self._vocab[0])
         else:
             pt = f"[sem modelo de tradução para {LANG_NAMES[lang]}] {text}"
         self.on_result(kind, seg_id, lang, text, pt, time.perf_counter() - submitted, replaces)

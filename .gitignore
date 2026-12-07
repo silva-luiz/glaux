@@ -19,3 +19,6 @@ dist/
 
 # Agent workspaces
 .superpowers/
+
+# The user's names and terms (written by the app in development)
+vocabulario.txt

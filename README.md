@@ -150,6 +150,7 @@ Play an English or Spanish video to check that the green meter moves and caption
 | **⏸ Pausar** | pauses / resumes listening |
 | **☑ Original** | shows/hides the original sentence with its EN/ES tag |
 | **A− / A+** | caption font size |
+| **Nomes** | the names and terms of your meetings (people, companies, systems, acronyms), one per line, saved in `vocabulario.txt` in the data folder. Whisper is hinted with them, so names like "Murilo" stop turning into English words, and the translation keeps them as they are. Common IT terms (deploy, pipeline, ticket, pull request, merge...) are kept in English without the list (`vocabulary.py`) |
 | **Limpar** | clears the window |
 | **Salvar** | saves the session transcript (original + translation) to a `.txt` file |
 

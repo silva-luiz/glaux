@@ -1,7 +1,7 @@
 """End-to-end pipeline test without the UI: replays a .wav file in real time, as if it
 were playing in a call, through the segmenter and the engine.
 
-Usage: python test_pipeline.py audio.wav [auto|en|es] [--gain-db X]
+Usage: python test_pipeline.py audio.wav [auto|en|es] [--gain-db X] [--vocab "Jean, Murilo"]
 --gain-db scales the audio first (e.g. -20 simulates a video played at low volume).
 The .wav must be 16-bit PCM (any sample rate, mono or stereo).
 Set GLAUX_VERBOSE=1 to also print the engine/segmenter log.
@@ -37,7 +37,7 @@ class _JobTimes(logging.Handler):
             self.jobs.append((float(m.group(3)), f"{m.group(1)} {m.group(2)}"))
 
 
-def main(path, language="auto", gain_db=0.0):
+def main(path, language="auto", gain_db=0.0, vocab=()):
     jobs = _JobTimes()
     logging.getLogger("glaux").addHandler(jobs)
     logging.getLogger("glaux").setLevel(logging.INFO)
@@ -74,7 +74,7 @@ def main(path, language="auto", gain_db=0.0):
         elif kind == "partial":
             print(f"  (partial {seg_id}) {pt}")
 
-    eng = Engine(on_result, on_status, language=language)
+    eng = Engine(on_result, on_status, language=language, vocabulary=vocab)
     eng.start()
     ready.get()
 
@@ -112,5 +112,6 @@ if __name__ == "__main__":
     ap.add_argument("path")
     ap.add_argument("language", nargs="?", default="auto", choices=["auto", "en", "es"])
     ap.add_argument("--gain-db", type=float, default=0.0)
+    ap.add_argument("--vocab", default="", help="the user's names and terms, comma-separated (vocabulary.py)")
     a = ap.parse_args()
-    main(a.path, a.language, a.gain_db)
+    main(a.path, a.language, a.gain_db, [t.strip() for t in a.vocab.split(",") if t.strip()])

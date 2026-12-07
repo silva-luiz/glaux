@@ -13,6 +13,7 @@ from pathlib import Path
 import ctranslate2
 import sentencepiece as spm
 
+import vocabulary
 from paths import MODELS
 
 OPUS_DIRS = {"en": MODELS / "opus-mt-en-ptbr", "es": MODELS / "opus-mt-itc-ptbr"}
@@ -72,14 +73,16 @@ class Translator:
                     raise FileNotFoundError(f"Translation model for '{lang}' not found in {path}.")
             return self._cache[path]
 
-    def translate(self, text: str, lang: str = "en") -> str:
+    def translate(self, text: str, lang: str = "en", user_terms=()) -> str:
+        """`user_terms`: names and terms to keep as they are (see vocabulary.py), on top of the IT ones."""
         text = text.strip()
         if not text:
             return ""
-        sentences = [s for s in _SENT_SPLIT.split(text) if s.strip()]
+        protected = vocabulary.protect(text, user_terms, english=lang == "en")
+        sentences = [s for s in _SENT_SPLIT.split(protected.text) if s.strip()]
         out = " ".join(self._model(lang).translate(sentences))
         # The European -> Brazilian Portuguese fixes below stay on as a safety net.
-        return _to_ptbr(out)
+        return vocabulary.restore(_to_ptbr(out), protected)
 
 
 # The models saw a lot of European Portuguese in training; swap the most common terms for Brazilian ones.
